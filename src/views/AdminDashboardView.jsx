@@ -83,6 +83,7 @@ import {
   Save,
   ScanBarcode,
   ShoppingCart,
+  FileCheck2,
 } from 'lucide-react';
 import { PRODUCTS } from '../data/mockData';
 import CustomDropdown from '../components/CustomDropdown';
@@ -98,6 +99,7 @@ import {
 const AdminConveniosManager = lazy(() => import('./admin/AdminConveniosManager'));
 const LoyaltyAdminTab = lazy(() => import('./admin/LoyaltyAdminTab.jsx'));
 const PosTerminalTab = lazy(() => import('./admin/pos/PosTerminalTab.jsx'));
+const MonthlyStatementTab = lazy(() => import('./admin/MonthlyStatementTab.jsx'));
 const RouteOptimizerModal = lazy(() => import('./admin/modals/RouteOptimizerModal.jsx'));
 const ProductSalesHistoryModal = lazy(() => import('./admin/modals/ProductSalesHistoryModal.jsx'));
 const InvoiceDetailModal = lazy(() => import('./admin/modals/InvoiceDetailModal.jsx'));
@@ -184,7 +186,15 @@ import {
   fetchPartnerInvestmentsFromSupabase,
   savePartnerInvestmentsToSupabase,
   deletePartnerInvestmentFromSupabase,
+  fetchMonthlyClosingsFromSupabase,
+  saveMonthlyClosingToSupabase,
+  markMonthlyClosingPaidInSupabase,
+  reopenMonthlyClosingInSupabase,
 } from '../services/financesService.js';
+import {
+  calculateMonthlyIncomeStatement,
+  computePaidClosingsOutflow,
+} from '../utils/monthlyStatementUtils.js';
 import { supabase } from '../lib/supabase.js';
 import { cleanBaseProductName, extractProductFormat, resolveInventoryVariant } from '../utils/productVariants.js';
 import {
@@ -490,6 +500,21 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
   const [posShifts, setPosShifts] = useState([]);
   const [posMovements, setPosMovements] = useState([]);
   const [posMigrationPending, setPosMigrationPending] = useState(false);
+
+  // Historial de Cierres Mensuales y Reparto de Socios (fotos congeladas oficiales)
+  const [monthlyClosings, setMonthlyClosings] = useState(() => {
+    try {
+      const saved = localStorage.getItem('patitas_monthly_closings');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+  const [isSavingMonthlyClosing, setIsSavingMonthlyClosing] = useState(false);
 
   const syncPosData = useCallback(async () => {
     const res = await fetchPosRegistersAndShifts();
@@ -1140,6 +1165,19 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
         setInvestments(dbInv);
         try {
           localStorage.setItem('patitas_partner_investments', JSON.stringify(dbInv));
+        } catch {
+          // ignore
+        }
+      }
+    });
+
+    // Historial de Cierres Mensuales y Reparto de Socios
+    fetchMonthlyClosingsFromSupabase().then((dbClosings) => {
+      if (!isMounted) return;
+      if (Array.isArray(dbClosings)) {
+        setMonthlyClosings(dbClosings);
+        try {
+          localStorage.setItem('patitas_monthly_closings', JSON.stringify(dbClosings));
         } catch {
           // ignore
         }
@@ -6666,7 +6704,143 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
     [orders, invoices, expenses, financesPeriodFilter]
   );
 
-  // Posición real acumulada de Caja y Banco (todo el histórico efectivo: solo ventas pagadas netas de comisión, aportes, gastos y facturas PAGADAS)
+  // Estado de Resultados Mensual oficial (cascada: Costos/Gastos -> IVA F29 -> 10% Crecimiento -> Pozo Socios Opción A)
+  const monthlyStatement = useMemo(
+    () =>
+      calculateMonthlyIncomeStatement({
+        orders: periodFilteredOrders,
+        invoices: periodFilteredInvoices,
+        expenses: periodFilteredExpenses,
+        investments: periodFilteredInvestments,
+        f29Summary,
+        posSplit: financialMetrics.partnerDistribution?.posSplit || null,
+        getOrderDistribution: calculateOrderFinancialDistribution,
+        getOrderPaymentFee: calculateOrderPaymentFee,
+        targetPeriod: financesPeriodFilter,
+      }),
+    [
+      periodFilteredOrders,
+      periodFilteredInvoices,
+      periodFilteredExpenses,
+      periodFilteredInvestments,
+      f29Summary,
+      financialMetrics.partnerDistribution?.posSplit,
+      calculateOrderFinancialDistribution,
+      calculateOrderPaymentFee,
+      financesPeriodFilter,
+    ]
+  );
+
+  const handleCloseMonthlyPeriod = useCallback(
+    async (periodKey, statementSnapshot, notes = '') => {
+      if (!periodKey || periodKey === 'todos' || !statementSnapshot) return false;
+      setIsSavingMonthlyClosing(true);
+      try {
+        const record = {
+          period: periodKey,
+          status: 'cerrado',
+          closedAt: new Date().toISOString(),
+          closedByName: currentAdminName,
+          closedByEmail: user?.email || '',
+          paidAt: null,
+          paidByName: null,
+          paidByEmail: null,
+          totalSales: statementSnapshot.sales?.total || 0,
+          profitBeforeIva: statementSnapshot.waterfall?.profitBeforeIva || 0,
+          ivaReserveAmount: statementSnapshot.waterfall?.ivaReservedFromProfit || 0,
+          companyReserveAmount: statementSnapshot.waterfall?.companyReserveAmount || 0,
+          partnerPoolAmount: statementSnapshot.waterfall?.partnerPool || 0,
+          ignacioProfitShare: statementSnapshot.partners?.ignacio?.profitShare || 0,
+          ignacioDeliveryFees: statementSnapshot.partners?.ignacio?.deliveryFeesPaid || 0,
+          ignacioTransferAmount: statementSnapshot.partners?.ignacio?.totalTransfer || 0,
+          alamiroProfitShare: statementSnapshot.partners?.alamiro?.profitShare || 0,
+          alamiroDeliveryFees: statementSnapshot.partners?.alamiro?.deliveryFeesPaid || 0,
+          alamiroTransferAmount: statementSnapshot.partners?.alamiro?.totalTransfer || 0,
+          totalPartnerPayout: statementSnapshot.waterfall?.totalPartnerPayout || 0,
+          notes,
+          snapshot: statementSnapshot,
+        };
+
+        const res = await saveMonthlyClosingToSupabase(record, monthlyClosings);
+        if (!res.success) {
+          showToast('No se pudo guardar el cierre del mes. Verifica tu conexión.', 'error');
+          return false;
+        }
+        setMonthlyClosings(res.closings);
+        try {
+          localStorage.setItem('patitas_monthly_closings', JSON.stringify(res.closings));
+        } catch {
+          // ignore
+        }
+        showToast(`Cierre de ${formatPeriodLabel(periodKey)} guardado correctamente.`);
+        return true;
+      } finally {
+        setIsSavingMonthlyClosing(false);
+      }
+    },
+    [currentAdminName, user?.email, monthlyClosings, showToast]
+  );
+
+  const handleMarkMonthlyClosingPaid = useCallback(
+    async (periodKey, notes = '') => {
+      if (!periodKey) return false;
+      setIsSavingMonthlyClosing(true);
+      try {
+        const res = await markMonthlyClosingPaidInSupabase(
+          periodKey,
+          {
+            paidAt: new Date().toISOString(),
+            paidByName: currentAdminName,
+            paidByEmail: user?.email || '',
+            notes,
+          },
+          monthlyClosings
+        );
+        if (!res.success) {
+          showToast('No se pudo marcar el cierre como pagado. Intenta nuevamente.', 'error');
+          return false;
+        }
+        setMonthlyClosings(res.closings);
+        try {
+          localStorage.setItem('patitas_monthly_closings', JSON.stringify(res.closings));
+        } catch {
+          // ignore
+        }
+        showToast(`Transferencias de ${formatPeriodLabel(periodKey)} registradas en Caja Real.`);
+        return true;
+      } finally {
+        setIsSavingMonthlyClosing(false);
+      }
+    },
+    [currentAdminName, user?.email, monthlyClosings, showToast]
+  );
+
+  const handleReopenMonthlyPeriod = useCallback(
+    async (periodKey) => {
+      if (!periodKey) return false;
+      setIsSavingMonthlyClosing(true);
+      try {
+        const res = await reopenMonthlyClosingInSupabase(periodKey, monthlyClosings);
+        if (!res.success) {
+          showToast('No se pudo reabrir el cierre del mes.', 'error');
+          return false;
+        }
+        setMonthlyClosings(res.closings);
+        try {
+          localStorage.setItem('patitas_monthly_closings', JSON.stringify(res.closings));
+        } catch {
+          // ignore
+        }
+        showToast(`Período ${formatPeriodLabel(periodKey)} reabierto en modo en vivo.`);
+        return true;
+      } finally {
+        setIsSavingMonthlyClosing(false);
+      }
+    },
+    [monthlyClosings, showToast]
+  );
+
+  // Posición real acumulada de Caja y Banco (ventas pagadas netas + aportes − facturas pagadas − gastos − cierres pagados a socios)
   const realCashPosition = useMemo(() => {
     const allPaidOrders = orders.filter((o) => o.status !== 'cancelado' && getOrderPaymentStatus(o).isPaid);
     const totalPaidSalesGross = allPaidOrders.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
@@ -6691,8 +6865,10 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
       .filter((e) => String(e.status || 'pagado').trim().toLowerCase() !== 'pendiente')
       .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
 
+    const paidClosingsOutflow = computePaidClosingsOutflow(monthlyClosings);
+
     const totalCashIn = totalCapitalInvested + totalPaidSalesNetInBank;
-    const totalCashOut = paidInvoicesOutflow + totalExpensesOutflow;
+    const totalCashOut = paidInvoicesOutflow + totalExpensesOutflow + paidClosingsOutflow;
     const realCashBalance = totalCashIn - totalCashOut;
 
     return {
@@ -6704,11 +6880,12 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
       pendingInvoicesPayable,
       pendingInvoicesCount: pendingInvoices.length,
       totalExpensesOutflow,
+      paidClosingsOutflow,
       totalCashIn,
       totalCashOut,
       realCashBalance,
     };
-  }, [orders, invoices, expenses, investments, calculateOrderPaymentFee]);
+  }, [orders, invoices, expenses, investments, monthlyClosings, calculateOrderPaymentFee]);
 
   // Mes actual dinámico en español (zona horaria Chile)
   const currentMonthName = useMemo(() => {
@@ -11467,8 +11644,32 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
               }),
             ].sort((a, b) => (b.sortTs || 0) - (a.sortTs || 0));
 
-            // Flujo de Caja Maestro: solo salidas efectivamente pagadas (facturas pagadas + gastos) y entradas netas en banco
+            // Flujo de Caja Maestro: salidas efectivamente pagadas (facturas pagadas + gastos + cierres pagados a socios) y entradas netas en banco
             const paidOutflowsList = combinedGastosList.filter((gst) => gst.isPaidOutflow);
+            const paidClosingsMovements = (monthlyClosings || [])
+              .filter((cl) => {
+                if (!cl || cl.status !== 'pagado') return false;
+                if (financesPeriodFilter === 'todos') return true;
+                const paidYm = cl.paidAt ? getYearMonthFromDate(null, cl.paidAt) : cl.period;
+                return cl.period === financesPeriodFilter || paidYm === financesPeriodFilter;
+              })
+              .map((cl) => ({
+                id: `CIERRE-${cl.period}`,
+                date: cl.paidAt ? String(cl.paidAt).slice(0, 10) : `${cl.period}-28`,
+                type: 'cierre_socios',
+                flowType: 'salida',
+                isPositive: false,
+                amount: Number(cl.totalPartnerPayout) || 0,
+                title: `Cierre ${formatPeriodLabel(cl.period)} · Reparto Socios`,
+                subtitle: `Ignacio ${formatCLP(cl.ignacioTransferAmount)} · Alamiro ${formatCLP(cl.alamiroTransferAmount)}`,
+                badge: 'Reparto socios',
+                badgeColor: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                paymentMethod: 'Transferencia cuenta empresa',
+                status: 'Transferido',
+                icon: Users,
+                sortTs: cl.paidAt ? new Date(cl.paidAt).getTime() : getSortableTimestamp({ date: `${cl.period}-28` }),
+              }));
+
             const allCashMovements = [
               ...combinedIngresosList.map((ing) => ({
                 ...ing,
@@ -11486,7 +11687,13 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                 badgeColor: gst.type === 'factura' ? 'bg-[#FEF3C7] text-[#D97706] border-[#FDE68A]' : 'bg-amber-50 text-amber-800 border-amber-200',
                 icon: gst.type === 'factura' ? Package : Receipt,
               })),
+              ...paidClosingsMovements,
             ].sort((a, b) => (b.sortTs || 0) - (a.sortTs || 0));
+
+            const currentPeriodClosing =
+              financesPeriodFilter !== 'todos'
+                ? (monthlyClosings || []).find((c) => c.period === financesPeriodFilter) || null
+                : null;
 
             return (
               <div className="space-y-6 animate-in fade-in duration-300">
@@ -11509,7 +11716,32 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                       <span>Resumen</span>
                     </button>
 
-                    {/* TAB 2: GASTOS */}
+                    {/* TAB 2: RESULTADO Y CIERRE */}
+                    <button
+                      type="button"
+                      onClick={() => setFinancesSubTab('resultado')}
+                      className={`inline-flex items-center gap-2 px-4 py-2 rounded-full font-semibold text-xs transition-all cursor-pointer whitespace-nowrap ${financesSubTab === 'resultado'
+                        ? 'bg-[#D97706] text-white shadow-xs'
+                        : 'text-slate-600 hover:text-[#111827] hover:bg-white'
+                        }`}
+                    >
+                      <FileCheck2 className={`w-3.5 h-3.5 ${financesSubTab === 'resultado' ? 'text-white' : 'text-slate-400'}`} />
+                      <span>Resultado y Cierre</span>
+                      {currentPeriodClosing && (
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${financesSubTab === 'resultado'
+                            ? 'bg-white/20 text-white'
+                            : currentPeriodClosing.status === 'pagado'
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
+                              : 'bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A]'
+                            }`}
+                        >
+                          {currentPeriodClosing.status === 'pagado' ? 'Pagado' : 'Cerrado'}
+                        </span>
+                      )}
+                    </button>
+
+                    {/* TAB 3: GASTOS */}
                     <button
                       type="button"
                       onClick={() => setFinancesSubTab('gastos')}
@@ -11530,7 +11762,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                       </span>
                     </button>
 
-                    {/* TAB 3: INGRESOS */}
+                    {/* TAB 4: INGRESOS */}
                     <button
                       type="button"
                       onClick={() => setFinancesSubTab('ingresos')}
@@ -11551,7 +11783,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                       </span>
                     </button>
 
-                    {/* TAB 4: F29 */}
+                    {/* TAB 5: F29 */}
                     <button
                       type="button"
                       onClick={() => setFinancesSubTab('f29')}
@@ -11663,6 +11895,36 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                 </div>
 
                 {/* ========================================================================= */}
+                {/* PESTAÑA: RESULTADO Y CIERRE MENSUAL                                       */}
+                {/* ========================================================================= */}
+                {financesSubTab === 'resultado' && (
+                  <Suspense
+                    fallback={
+                      <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-10 flex items-center justify-center gap-3 text-slate-500 text-xs font-semibold">
+                        <Loader2 className="w-4 h-4 animate-spin text-[#D97706]" />
+                        <span>Cargando estado de resultados y cierre mensual...</span>
+                      </div>
+                    }
+                  >
+                    <MonthlyStatementTab
+                      liveStatement={monthlyStatement}
+                      financesPeriodFilter={financesPeriodFilter}
+                      currentYM={currentYM}
+                      monthlyClosings={monthlyClosings}
+                      realCashPosition={realCashPosition}
+                      totalInventoryCost={financialMetrics.totalInventoryCost}
+                      onSelectPeriod={(period) => setFinancesPeriodFilter(period)}
+                      onCloseMonth={handleCloseMonthlyPeriod}
+                      onMarkClosingPaid={handleMarkMonthlyClosingPaid}
+                      onReopenMonth={handleReopenMonthlyPeriod}
+                      onGoToTab={(tab) => setFinancesSubTab(tab)}
+                      isSavingClosing={isSavingMonthlyClosing}
+                      showToast={showToast}
+                    />
+                  </Suspense>
+                )}
+
+                {/* ========================================================================= */}
                 {/* PESTAÑA 1: RESUMEN                                                        */}
                 {/* ========================================================================= */}
                 {financesSubTab === 'resumen' && (
@@ -11768,12 +12030,20 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                             </div>
                             <div className="text-[11px] font-medium space-y-1.5 pt-3 border-t border-[#EAECEF]">
                               <div className="text-[#D97706] flex justify-between font-semibold">
-                                <span>Rentabilidad neta real</span>
-                                <span className="tabular-nums">{financialMetrics.netProfitPercent}%</span>
+                                <span>Pozo socios (tras IVA y 10%)</span>
+                                <span className="tabular-nums">{formatCLP(monthlyStatement.waterfall.partnerPool)}</span>
                               </div>
-                              <div className="text-[11px] text-slate-400 flex justify-between">
-                                <span>Margen bruto: {formatCLP(financialMetrics.grossMargin)}</span>
-                                <span className="tabular-nums">({financialMetrics.grossMarginPercent}%)</span>
+                              <div className="text-[11px] flex items-center justify-between gap-2">
+                                <span className="text-slate-400 truncate">
+                                  Margen ventas: {formatCLP(financialMetrics.grossMargin)} ({financialMetrics.grossMarginPercent}%)
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setFinancesSubTab('resultado')}
+                                  className="text-[#D97706] hover:text-[#B45309] font-semibold cursor-pointer shrink-0"
+                                >
+                                  Ver cierre →
+                                </button>
                               </div>
                             </div>
                           </div>
@@ -13231,6 +13501,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                               </div>
                               <div className="text-[11px] text-slate-400">
                                 Web: {formatCLP(financialMetrics.webSales)} · Manual: {formatCLP(financialMetrics.manualSales)}
+                                {(financialMetrics.posSales || 0) > 0 ? ` · POS: ${formatCLP(financialMetrics.posSales)}` : ''}
                               </div>
                             </div>
                           </div>
@@ -13257,121 +13528,107 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                             </div>
                           </div>
 
-                          {/* Card 3: Ingresos Alamiro Huerta (reconciliado con gastos operacionales) */}
+                          {/* Card 3: Liquidación oficial Alamiro Huerta (alineada con Resultado y Cierre) */}
                           <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 flex flex-col justify-between gap-4">
                             <div>
                               <div className="flex items-center justify-between gap-2">
                                 <span className="text-sm font-semibold text-slate-600">Alamiro Huerta</span>
                                 <span className="px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#D97706] border border-[#FDE68A]/70 text-[11px] font-semibold">
-                                  Socio 50%
+                                  Cierre mes
                                 </span>
                               </div>
                               <div className="mt-3 flex items-baseline">
-                                <span className={`text-2xl sm:text-[26px] font-extrabold tracking-tight tabular-nums leading-none ${(financialMetrics.partnerDistribution?.alamiro?.total || 0) >= 0 ? 'text-[#111827]' : 'text-rose-600'}`}>
-                                  {formatCLP(financialMetrics.partnerDistribution?.alamiro?.total || 0)}
+                                <span className="text-2xl sm:text-[26px] font-extrabold tracking-tight tabular-nums leading-none text-[#111827]">
+                                  {formatCLP(monthlyStatement.partners.alamiro.totalTransfer)}
                                 </span>
                                 <span className="finset-suffix text-sm font-semibold text-slate-300 ml-0.5">.00</span>
                               </div>
                             </div>
                             <div className="text-[11px] text-slate-500 font-medium space-y-1 pt-3 border-t border-[#EAECEF]">
+                              <div className="flex justify-between text-[#D97706]">
+                                <span>Despachos / bencina ({monthlyStatement.partners.alamiro.deliveryCount}):</span>
+                                <span className="font-semibold tabular-nums">
+                                  +{formatCLP(monthlyStatement.partners.alamiro.deliveryFeesPaid)}
+                                </span>
+                              </div>
                               <div className="flex justify-between">
-                                <span>50% margen delivery:</span>
+                                <span>Ganancia delivery (50%):</span>
                                 <strong className="text-[#111827] tabular-nums">
-                                  +{formatCLP(financialMetrics.partnerDistribution?.alamiro?.productProfit || 0)}
+                                  +{formatCLP(monthlyStatement.partners.alamiro.deliveryProfitShare)}
                                 </strong>
                               </div>
-                              {((financialMetrics.partnerDistribution?.posSplit?.posOrdersCount || 0) > 0 ||
-                                (financialMetrics.partnerDistribution?.alamiro?.posProfit || 0) !== 0) && (
+                              {(monthlyStatement.partners.posOrdersCount > 0 ||
+                                monthlyStatement.partners.alamiro.posProfitShare > 0) && (
                                 <div className="flex justify-between text-indigo-700">
                                   <span>
-                                    POS ({financialMetrics.partnerDistribution?.alamiro?.posHoursLabel || '0m'} ·{' '}
-                                    {financialMetrics.partnerDistribution?.alamiro?.posSharePercent ?? 50}%):
+                                    POS ({monthlyStatement.partners.alamiro.posHoursLabel} ·{' '}
+                                    {monthlyStatement.partners.alamiro.posSharePercent}%):
                                   </span>
                                   <strong className="tabular-nums">
-                                    +{formatCLP(financialMetrics.partnerDistribution?.alamiro?.posProfit || 0)}
+                                    +{formatCLP(monthlyStatement.partners.alamiro.posProfitShare)}
                                   </strong>
                                 </div>
                               )}
-                              {(financialMetrics.partnerDistribution?.alamiro?.opexShare || 0) > 0 && (
-                                <div className="flex justify-between text-rose-600">
-                                  <span>50% gastos operac.:</span>
-                                  <span className="font-semibold tabular-nums">
-                                    -{formatCLP(financialMetrics.partnerDistribution.alamiro.opexShare)}
-                                  </span>
-                                </div>
-                              )}
-                              <div className="flex justify-between text-[#D97706]">
-                                <span>Despachos entreg. ({financialMetrics.partnerDistribution?.alamiro?.deliveryCount || 0}):</span>
-                                <span className="font-semibold tabular-nums">
-                                  +{formatCLP(financialMetrics.partnerDistribution?.alamiro?.deliveryFees || 0)}
-                                </span>
-                              </div>
                             </div>
                           </div>
 
-                          {/* Card 4: Ingresos Ignacio Alarcón (reconciliado con gastos operacionales) */}
+                          {/* Card 4: Liquidación oficial Ignacio Alarcón (alineada con Resultado y Cierre) */}
                           <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 flex flex-col justify-between gap-4">
                             <div>
                               <div className="flex items-center justify-between gap-2">
                                 <span className="text-sm font-semibold text-slate-600">Ignacio Alarcón</span>
                                 <span className="px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#D97706] border border-[#FDE68A]/70 text-[11px] font-semibold">
-                                  Socio 50%
+                                  Cierre mes
                                 </span>
                               </div>
                               <div className="mt-3 flex items-baseline">
-                                <span className={`text-2xl sm:text-[26px] font-extrabold tracking-tight tabular-nums leading-none ${(financialMetrics.partnerDistribution?.ignacio?.total || 0) >= 0 ? 'text-[#111827]' : 'text-rose-600'}`}>
-                                  {formatCLP(financialMetrics.partnerDistribution?.ignacio?.total || 0)}
+                                <span className="text-2xl sm:text-[26px] font-extrabold tracking-tight tabular-nums leading-none text-[#111827]">
+                                  {formatCLP(monthlyStatement.partners.ignacio.totalTransfer)}
                                 </span>
                                 <span className="finset-suffix text-sm font-semibold text-slate-300 ml-0.5">.00</span>
                               </div>
                             </div>
                             <div className="text-[11px] text-slate-500 font-medium space-y-1 pt-3 border-t border-[#EAECEF]">
+                              <div className="flex justify-between text-[#D97706]">
+                                <span>Despachos / bencina ({monthlyStatement.partners.ignacio.deliveryCount}):</span>
+                                <span className="font-semibold tabular-nums">
+                                  +{formatCLP(monthlyStatement.partners.ignacio.deliveryFeesPaid)}
+                                </span>
+                              </div>
                               <div className="flex justify-between">
-                                <span>50% margen delivery:</span>
+                                <span>Ganancia delivery (50%):</span>
                                 <strong className="text-[#111827] tabular-nums">
-                                  +{formatCLP(financialMetrics.partnerDistribution?.ignacio?.productProfit || 0)}
+                                  +{formatCLP(monthlyStatement.partners.ignacio.deliveryProfitShare)}
                                 </strong>
                               </div>
-                              {((financialMetrics.partnerDistribution?.posSplit?.posOrdersCount || 0) > 0 ||
-                                (financialMetrics.partnerDistribution?.ignacio?.posProfit || 0) !== 0) && (
+                              {(monthlyStatement.partners.posOrdersCount > 0 ||
+                                monthlyStatement.partners.ignacio.posProfitShare > 0) && (
                                 <div className="flex justify-between text-indigo-700">
                                   <span>
-                                    POS ({financialMetrics.partnerDistribution?.ignacio?.posHoursLabel || '0m'} ·{' '}
-                                    {financialMetrics.partnerDistribution?.ignacio?.posSharePercent ?? 50}%):
+                                    POS ({monthlyStatement.partners.ignacio.posHoursLabel} ·{' '}
+                                    {monthlyStatement.partners.ignacio.posSharePercent}%):
                                   </span>
                                   <strong className="tabular-nums">
-                                    +{formatCLP(financialMetrics.partnerDistribution?.ignacio?.posProfit || 0)}
+                                    +{formatCLP(monthlyStatement.partners.ignacio.posProfitShare)}
                                   </strong>
                                 </div>
                               )}
-                              {(financialMetrics.partnerDistribution?.ignacio?.opexShare || 0) > 0 && (
-                                <div className="flex justify-between text-rose-600">
-                                  <span>50% gastos operac.:</span>
-                                  <span className="font-semibold tabular-nums">
-                                    -{formatCLP(financialMetrics.partnerDistribution.ignacio.opexShare)}
-                                  </span>
-                                </div>
-                              )}
-                              <div className="flex justify-between text-[#D97706]">
-                                <span>Despachos entreg. ({financialMetrics.partnerDistribution?.ignacio?.deliveryCount || 0}):</span>
-                                <span className="font-semibold tabular-nums">
-                                  +{formatCLP(financialMetrics.partnerDistribution?.ignacio?.deliveryFees || 0)}
-                                </span>
-                              </div>
                             </div>
                           </div>
                         </div>
 
-                        {/* Barra de reconciliación 50/50 + POS por horas */}
+                        {/* Barra de reconciliación oficial (IVA + 10% empresa + pozo socios) */}
                         <div className="px-4 py-2.5 rounded-2xl bg-[#FAF8F4] border border-[#FDE68A]/70 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
                           <span>
-                            Reconciliación: Margen pedidos <strong className="text-[#111827] tabular-nums">{formatCLP(financialMetrics.partnerDistribution?.ordersMarginBeforeOpex || 0)}</strong> − Gastos operacionales <strong className="text-rose-600 tabular-nums">{formatCLP(financialMetrics.partnerDistribution?.registeredOpex || 0)}</strong> = Utilidad repartible <strong className="text-emerald-700 tabular-nums">{formatCLP(financialMetrics.partnerDistribution?.netDistributableProfit || 0)}</strong>
+                            Ganancia mes <strong className="text-[#111827] tabular-nums">{formatCLP(monthlyStatement.waterfall.profitBeforeIva)}</strong> − Reserva IVA <strong className="text-sky-700 tabular-nums">{formatCLP(monthlyStatement.waterfall.ivaReservedFromProfit)}</strong> − Fondo 10% <strong className="text-sky-700 tabular-nums">{formatCLP(monthlyStatement.waterfall.companyReserveAmount)}</strong> = Pozo socios <strong className="text-emerald-700 tabular-nums">{formatCLP(monthlyStatement.waterfall.partnerPool)}</strong>
                           </span>
-                          {(financialMetrics.partnerDistribution?.undeliveredCount || 0) > 0 && (
-                            <span className="text-[#D97706] font-semibold">
-                              · {financialMetrics.partnerDistribution.undeliveredCount} pedido(s) pagado(s) aún sin entregar (despacho pendiente)
-                            </span>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => setFinancesSubTab('resultado')}
+                            className="text-[#D97706] hover:text-[#B45309] font-bold cursor-pointer whitespace-nowrap"
+                          >
+                            Ver cierre completo →
+                          </button>
                         </div>
 
                         {/* Ventas Table Card with Channel Filter */}
@@ -13533,14 +13790,23 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                                             {statusDisplay.label}
                                           </span>
                                           {dist && (
-                                            <div
-                                              className="text-[10px] text-slate-500 font-medium mt-1 whitespace-nowrap"
-                                              title={`Repartición de este pedido:${dist.paymentFee > 0 ? `\n• Comisión ${dist.paymentFeeNorm} (${dist.paymentFeeRate}%): -${formatCLP(dist.paymentFee)}` : ''}\n• Ignacio: ${formatCLP(dist.ignacioTotal)} (50% ganancia ${formatCLP(dist.halfProfit)} ${dist.isIgnacio ? `+ ${formatCLP(dist.deliveryCost)} despacho` : ''})\n• Alamiro: ${formatCLP(dist.alamiroTotal)} (50% ganancia ${formatCLP(dist.halfProfit)} ${dist.isAlamiro ? `+ ${formatCLP(dist.deliveryCost)} despacho` : ''})`}
-                                            >
-                                              <span>Ignacio: <strong className="text-[#111827] tabular-nums">{formatCLP(dist.ignacioTotal)}</strong></span>
-                                              <span className="mx-1 text-slate-300">|</span>
-                                              <span>Alamiro: <strong className="text-[#111827] tabular-nums">{formatCLP(dist.alamiroTotal)}</strong></span>
-                                            </div>
+                                            isPos ? (
+                                              <div
+                                                className="text-[10px] text-indigo-700 font-semibold mt-1 whitespace-nowrap"
+                                                title="Las ventas de tienda física POS se reparten al cierre del mes proporcionalmente a las horas trabajadas por cada socio."
+                                              >
+                                                POS · reparto por horas
+                                              </div>
+                                            ) : (
+                                              <div
+                                                className="text-[10px] text-slate-500 font-medium mt-1 whitespace-nowrap"
+                                                title={`Referencia de este pedido:${dist.paymentFee > 0 ? `\n• Comisión ${dist.paymentFeeNorm} (${dist.paymentFeeRate}%): -${formatCLP(dist.paymentFee)}` : ''}\n• Ignacio: ${formatCLP(dist.ignacioTotal)} (50% margen ${formatCLP(dist.halfProfit)} ${dist.isIgnacio ? `+ ${formatCLP(dist.deliveryCost)} despacho` : ''})\n• Alamiro: ${formatCLP(dist.alamiroTotal)} (50% margen ${formatCLP(dist.halfProfit)} ${dist.isAlamiro ? `+ ${formatCLP(dist.deliveryCost)} despacho` : ''})`}
+                                              >
+                                                <span>Ignacio: <strong className="text-[#111827] tabular-nums">{formatCLP(dist.ignacioTotal)}</strong></span>
+                                                <span className="mx-1 text-slate-300">|</span>
+                                                <span>Alamiro: <strong className="text-[#111827] tabular-nums">{formatCLP(dist.alamiroTotal)}</strong></span>
+                                              </div>
+                                            )
                                           )}
                                         </td>
                                         <td className="py-3.5 px-4 text-center">
@@ -13975,6 +14241,12 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                             <span className="text-slate-500">Ventas manuales:</span>
                             <span className="tabular-nums font-semibold text-[#111827]">{formatCLP(f29FilteredData.manualIvaDebito)}</span>
                           </div>
+                          {(f29FilteredData.posIvaDebito || 0) > 0 && (
+                            <div className="flex justify-between">
+                              <span className="text-slate-500">Ventas tienda POS:</span>
+                              <span className="tabular-nums font-semibold text-[#111827]">{formatCLP(f29FilteredData.posIvaDebito)}</span>
+                            </div>
+                          )}
                           {f29FilteredData.unpaidOrdersCount > 0 && (
                             <div className="flex justify-between text-amber-700">
                               <span>Por cobrar ({f29FilteredData.unpaidOrdersCount} ped.):</span>
@@ -24310,6 +24582,11 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                     <option value="servicios">📶 Servicios Básicos & Conectividad</option>
                     <option value="otros">💼 Otros Gastos Operativos</option>
                   </select>
+                  {newExpenseForm.category === 'combustible' && (
+                    <div className="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 leading-relaxed">
+                      <strong>Recordatorio:</strong> la bencina de los despachos la paga quien reparte (y se le devuelve automáticamente por km al cierre del mes). Registra este gasto solo si excepcionalmente lo pagó la cuenta de la empresa.
+                    </div>
+                  )}
                 </div>
 
                 <div>

@@ -862,10 +862,13 @@ export const calculateF29WithCarryover = ({
 
     const webOrders = mOrders.filter((o) => (o.channel || 'web') === 'web');
     const manualOrders = mOrders.filter((o) => o.channel === 'manual');
+    const posOrders = mOrders.filter((o) => String(o.channel || '').toLowerCase() === 'pos');
     const webSales = webOrders.reduce((s, o) => s + (Number(o.total) || 0), 0);
     const manualSales = manualOrders.reduce((s, o) => s + (Number(o.total) || 0), 0);
+    const posSales = posOrders.reduce((s, o) => s + (Number(o.total) || 0), 0);
     const webIvaDebito = webSales - Math.round(webSales / 1.19);
     const manualIvaDebito = manualSales - Math.round(manualSales / 1.19);
+    const posIvaDebito = posSales - Math.round(posSales / 1.19);
 
     const unpaidOrders = mOrders.filter((o) => !getOrderPaymentStatus(o).isPaid);
     const unpaidSales = unpaidOrders.reduce((s, o) => s + (Number(o.total) || 0), 0);
@@ -900,6 +903,9 @@ export const calculateF29WithCarryover = ({
       ivaDebito,
       webIvaDebito,
       manualIvaDebito,
+      posIvaDebito,
+      posSales,
+      posOrdersCount: posOrders.length,
       invoicesNeto,
       invoicesIvaCredito,
       expensesNetoWithFactura,

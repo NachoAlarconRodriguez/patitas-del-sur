@@ -513,4 +513,213 @@ export async function deletePartnerInvestmentFromSupabase(investmentId, remainin
   }
 }
 
+// =========================================================================
+// 5. Cierres Mensuales y Reparto de Socios (monthly_closings + fallback store_settings)
+// =========================================================================
+
+function normalizeMonthlyClosingRow(row) {
+  if (!row || !row.period) return null;
+  return {
+    period: String(row.period),
+    status: row.status === 'pagado' ? 'pagado' : 'cerrado',
+    closedAt: row.closedAt || row.closed_at || row.created_at || new Date().toISOString(),
+    closedByName: row.closedByName || row.closed_by_name || 'Administrador',
+    closedByEmail: row.closedByEmail || row.closed_by_email || '',
+    paidAt: row.paidAt || row.paid_at || null,
+    paidByName: row.paidByName || row.paid_by_name || null,
+    paidByEmail: row.paidByEmail || row.paid_by_email || null,
+    totalSales: Number(row.totalSales ?? row.total_sales) || 0,
+    profitBeforeIva: Number(row.profitBeforeIva ?? row.profit_before_iva) || 0,
+    ivaReserveAmount: Number(row.ivaReserveAmount ?? row.iva_reserve_amount) || 0,
+    companyReserveAmount: Number(row.companyReserveAmount ?? row.company_reserve_amount) || 0,
+    partnerPoolAmount: Number(row.partnerPoolAmount ?? row.partner_pool_amount) || 0,
+    ignacioProfitShare: Number(row.ignacioProfitShare ?? row.ignacio_profit_share) || 0,
+    ignacioDeliveryFees: Number(row.ignacioDeliveryFees ?? row.ignacio_delivery_fees) || 0,
+    ignacioTransferAmount: Number(row.ignacioTransferAmount ?? row.ignacio_transfer_amount) || 0,
+    alamiroProfitShare: Number(row.alamiroProfitShare ?? row.alamiro_profit_share) || 0,
+    alamiroDeliveryFees: Number(row.alamiroDeliveryFees ?? row.alamiro_delivery_fees) || 0,
+    alamiroTransferAmount: Number(row.alamiroTransferAmount ?? row.alamiro_transfer_amount) || 0,
+    totalPartnerPayout: Number(row.totalPartnerPayout ?? row.total_partner_payout) || 0,
+    notes: row.notes || '',
+    snapshot: row.snapshot && typeof row.snapshot === 'object' ? row.snapshot : {},
+    updatedAt: row.updatedAt || row.updated_at || row.closedAt || row.closed_at || new Date().toISOString(),
+  };
+}
+
+function toDbMonthlyClosingRow(closing) {
+  const norm = normalizeMonthlyClosingRow(closing);
+  return {
+    period: norm.period,
+    status: norm.status,
+    closed_at: norm.closedAt,
+    closed_by_name: norm.closedByName,
+    closed_by_email: norm.closedByEmail,
+    paid_at: norm.paidAt,
+    paid_by_name: norm.paidByName,
+    paid_by_email: norm.paidByEmail,
+    total_sales: norm.totalSales,
+    profit_before_iva: norm.profitBeforeIva,
+    iva_reserve_amount: norm.ivaReserveAmount,
+    company_reserve_amount: norm.companyReserveAmount,
+    partner_pool_amount: norm.partnerPoolAmount,
+    ignacio_profit_share: norm.ignacioProfitShare,
+    ignacio_delivery_fees: norm.ignacioDeliveryFees,
+    ignacio_transfer_amount: norm.ignacioTransferAmount,
+    alamiro_profit_share: norm.alamiroProfitShare,
+    alamiro_delivery_fees: norm.alamiroDeliveryFees,
+    alamiro_transfer_amount: norm.alamiroTransferAmount,
+    total_partner_payout: norm.totalPartnerPayout,
+    notes: norm.notes,
+    snapshot: norm.snapshot,
+    updated_at: new Date().toISOString(),
+  };
+}
+
+export async function fetchMonthlyClosingsFromSupabase() {
+  try {
+    // 1. Intentar leer desde tabla dedicada monthly_closings
+    const { data: tableData, error: tableError } = await supabase
+      .from('monthly_closings')
+      .select('*')
+      .order('period', { ascending: false });
+
+    if (!tableError && Array.isArray(tableData)) {
+      if (tableData.length > 0) {
+        return tableData.map(normalizeMonthlyClosingRow).filter(Boolean);
+      }
+      // Si la tabla existe pero está vacía, verificar también si hay respaldos en store_settings
+      const { data: storeFallback } = await supabase
+        .from('store_settings')
+        .select('value')
+        .eq('key', 'monthly_closings')
+        .maybeSingle();
+      if (storeFallback && Array.isArray(storeFallback.value) && storeFallback.value.length > 0) {
+        return storeFallback.value
+          .map(normalizeMonthlyClosingRow)
+          .filter(Boolean)
+          .sort((a, b) => b.period.localeCompare(a.period));
+      }
+      return [];
+    }
+
+    // 2. Fallback garantizado: store_settings
+    const { data: storeData, error: storeError } = await supabase
+      .from('store_settings')
+      .select('value')
+      .eq('key', 'monthly_closings')
+      .maybeSingle();
+
+    if (storeError) throw storeError;
+    if (storeData && Array.isArray(storeData.value)) {
+      return storeData.value
+        .map(normalizeMonthlyClosingRow)
+        .filter(Boolean)
+        .sort((a, b) => b.period.localeCompare(a.period));
+    }
+    return [];
+  } catch (err) {
+    console.error('Error fetching monthly closings from Supabase:', err);
+    return [];
+  }
+}
+
+export async function saveMonthlyClosingToSupabase(closingRecord, allClosings = []) {
+  try {
+    const normalized = normalizeMonthlyClosingRow(closingRecord);
+    if (!normalized) {
+      return { success: false, error: new Error('Registro de cierre mensual inválido') };
+    }
+
+    const mergedList = [
+      normalized,
+      ...(Array.isArray(allClosings) ? allClosings.filter((c) => c.period !== normalized.period) : []),
+    ]
+      .map(normalizeMonthlyClosingRow)
+      .filter(Boolean)
+      .sort((a, b) => b.period.localeCompare(a.period));
+
+    // 1. Guardar respaldo en store_settings para disponibilidad inmediata
+    const { error: settingsError } = await supabase
+      .from('store_settings')
+      .upsert({
+        key: 'monthly_closings',
+        value: mergedList,
+        updated_at: new Date().toISOString(),
+      });
+
+    if (settingsError) throw settingsError;
+
+    // 2. Persistir en tabla física monthly_closings si ya está migrada
+    try {
+      await supabase
+        .from('monthly_closings')
+        .upsert(toDbMonthlyClosingRow(normalized), { onConflict: 'period' });
+    } catch {
+      // Ignorar si la tabla física aún no ha sido creada en el entorno remoto
+    }
+
+    return { success: true, closing: normalized, closings: mergedList };
+  } catch (err) {
+    console.error('Error saving monthly closing to Supabase:', err);
+    return { success: false, error: err };
+  }
+}
+
+export async function markMonthlyClosingPaidInSupabase(period, paidInfo = {}, allClosings = []) {
+  try {
+    const existing = (allClosings || []).find((c) => c.period === period);
+    if (!existing) {
+      return { success: false, error: new Error(`No existe un cierre guardado para el período ${period}`) };
+    }
+
+    const updated = normalizeMonthlyClosingRow({
+      ...existing,
+      status: 'pagado',
+      paidAt: paidInfo.paidAt || new Date().toISOString(),
+      paidByName: paidInfo.paidByName || 'Administrador',
+      paidByEmail: paidInfo.paidByEmail || '',
+      notes: paidInfo.notes !== undefined ? paidInfo.notes : existing.notes,
+      updatedAt: new Date().toISOString(),
+    });
+
+    return await saveMonthlyClosingToSupabase(updated, allClosings);
+  } catch (err) {
+    console.error('Error marking monthly closing as paid:', err);
+    return { success: false, error: err };
+  }
+}
+
+export async function reopenMonthlyClosingInSupabase(period, remainingClosings = []) {
+  try {
+    const normalizedRemaining = (remainingClosings || [])
+      .filter((c) => c && c.period !== period)
+      .map(normalizeMonthlyClosingRow)
+      .filter(Boolean)
+      .sort((a, b) => b.period.localeCompare(a.period));
+
+    // 1. Eliminar fila en tabla física si existe
+    try {
+      await supabase.from('monthly_closings').delete().eq('period', period);
+    } catch {
+      // Ignorar si la tabla aún no existe
+    }
+
+    // 2. Actualizar arreglo consolidado en store_settings
+    const { error } = await supabase
+      .from('store_settings')
+      .upsert({
+        key: 'monthly_closings',
+        value: normalizedRemaining,
+        updated_at: new Date().toISOString(),
+      });
+
+    if (error) throw error;
+    return { success: true, closings: normalizedRemaining };
+  } catch (err) {
+    console.error('Error reopening monthly closing:', err);
+    return { success: false, error: err };
+  }
+}
+
+
 
