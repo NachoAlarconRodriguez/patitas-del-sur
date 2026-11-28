@@ -823,6 +823,25 @@ export const isExpenseWithIvaCredit = (exp) => {
   );
 };
 
+// Monto exacto de IVA Crédito Fiscal de un gasto (única fuente de verdad compartida entre Finanzas y F29)
+export const getExpenseIvaCreditAmount = (exp) => {
+  if (!exp || !isExpenseWithIvaCredit(exp)) return 0;
+  const explicitIva = Math.round(Number(exp.iva) || 0);
+  if (explicitIva > 0) return explicitIva;
+  const amt = Math.round(Number(exp.amount) || 0);
+  if (amt <= 0) return 0;
+  return amt - Math.round(amt / 1.19);
+};
+
+// Monto neto (sin IVA crédito) de un gasto
+export const getExpenseNetoAmount = (exp) => {
+  if (!exp) return 0;
+  const amt = Math.round(Number(exp.amount) || 0);
+  if (!isExpenseWithIvaCredit(exp)) return amt;
+  const iva = getExpenseIvaCreditAmount(exp);
+  return Math.max(0, amt - iva);
+};
+
 // Cálculo tributario oficial F29 (SII Chile) con arrastre real de remanente de IVA Crédito desde meses anteriores
 // Por defecto aplica criterio devengado (todos los pedidos no cancelados del mes) informando el desglose de pagados vs pendientes.
 export const calculateF29WithCarryover = ({
@@ -878,18 +897,8 @@ export const calculateF29WithCarryover = ({
     const invoicesIvaCredito = mInvoices.reduce((s, inv) => s + getInvoiceTotalWithFreight(inv).totalIva, 0);
 
     const expenseFacturas = mExpenses.filter(isExpenseWithIvaCredit);
-    const expensesIvaCredito = expenseFacturas.reduce((s, exp) => {
-      const explicitIva = Number(exp.iva) || 0;
-      if (explicitIva > 0) return s + explicitIva;
-      const amt = Number(exp.amount) || 0;
-      return s + (amt - Math.round(amt / 1.19));
-    }, 0);
-    const expensesNetoWithFactura = expenseFacturas.reduce((s, exp) => {
-      const explicitNeto = Number(exp.neto) || 0;
-      if (explicitNeto > 0 && (Number(exp.iva) || 0) > 0) return s + explicitNeto;
-      const amt = Number(exp.amount) || 0;
-      return s + Math.round(amt / 1.19);
-    }, 0);
+    const expensesIvaCredito = expenseFacturas.reduce((s, exp) => s + getExpenseIvaCreditAmount(exp), 0);
+    const expensesNetoWithFactura = expenseFacturas.reduce((s, exp) => s + getExpenseNetoAmount(exp), 0);
 
     const totalIvaCreditoMes = invoicesIvaCredito + expensesIvaCredito;
 

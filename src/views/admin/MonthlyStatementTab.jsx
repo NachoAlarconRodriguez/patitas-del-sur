@@ -65,6 +65,7 @@ export default function MonthlyStatementTab({
 }) {
   const [expandedRow, setExpandedRow] = useState(null); // 'sales' | 'expenses' | 'deliveries' | null
   const [showPosDetails, setShowPosDetails] = useState(false);
+  const [showCashFormula, setShowCashFormula] = useState(false);
   const [compareLiveMode, setCompareLiveMode] = useState(false);
   const [copiedWhatsApp, setCopiedWhatsApp] = useState(false);
 
@@ -1091,18 +1092,67 @@ export default function MonthlyStatementTab({
           </div>
 
           <div className="space-y-2.5 text-xs">
-            <div className="flex justify-between items-center p-3 rounded-2xl bg-[#F8FAFC] border border-[#EAECEF]">
-              <span className="text-slate-600 font-medium flex items-center gap-1.5">
-                <Landmark className="w-3.5 h-3.5 text-slate-400" />
-                Caja real acumulada hoy
-              </span>
-              <span
-                className={`font-extrabold tabular-nums text-sm ${
-                  liquidityCheck.cashAvailable >= 0 ? 'text-emerald-700' : 'text-rose-600'
-                }`}
+            <div className="rounded-2xl bg-[#F8FAFC] border border-[#EAECEF] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setShowCashFormula((prev) => !prev)}
+                className="w-full flex justify-between items-center p-3 hover:bg-slate-100/70 transition-colors cursor-pointer text-left"
               >
-                {formatCLP(liquidityCheck.cashAvailable)}
-              </span>
+                <span className="text-slate-600 font-medium flex items-center gap-1.5">
+                  <Landmark className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Caja real acumulada hoy</span>
+                  {showCashFormula ? (
+                    <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                  )}
+                </span>
+                <span
+                  className={`font-extrabold tabular-nums text-sm ${
+                    liquidityCheck.cashAvailable >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                  }`}
+                >
+                  {formatCLP(liquidityCheck.cashAvailable)}
+                </span>
+              </button>
+
+              {showCashFormula && realCashPosition && (
+                <div className="px-3.5 pb-3 pt-2 border-t border-[#EAECEF] bg-white space-y-1.5 text-[11px]">
+                  <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400 mb-1">
+                    ¿Cómo se calcula la caja real? (todo el histórico)
+                  </div>
+                  <div className="flex justify-between text-slate-600">
+                    <span>(+) Aportes de socios</span>
+                    <span className="font-semibold text-emerald-700 tabular-nums">
+                      +{formatCLP(realCashPosition.totalCapitalInvested || 0)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-slate-600">
+                    <span>(+) Ventas líquidas recibidas (tras comisiones)</span>
+                    <span className="font-semibold text-emerald-700 tabular-nums">
+                      +{formatCLP(realCashPosition.totalPaidSalesNetInBank || 0)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-slate-600">
+                    <span>(−) Facturas de stock pagadas</span>
+                    <span className="font-semibold text-slate-800 tabular-nums">
+                      -{formatCLP(realCashPosition.paidInvoicesOutflow || 0)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-slate-600">
+                    <span>(−) Gastos pagados</span>
+                    <span className="font-semibold text-slate-800 tabular-nums">
+                      -{formatCLP(realCashPosition.totalExpensesOutflow || 0)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-slate-600">
+                    <span>(−) Cierres ya transferidos a socios</span>
+                    <span className="font-semibold text-slate-800 tabular-nums">
+                      -{formatCLP(realCashPosition.paidClosingsOutflow || 0)}
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="flex justify-between items-center px-3 py-1.5">

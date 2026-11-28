@@ -235,6 +235,8 @@ import {
   getInvoiceTotalWithFreight,
   getSortableTimestamp,
   isExpenseWithIvaCredit,
+  getExpenseIvaCreditAmount,
+  getExpenseNetoAmount,
   calculateF29WithCarryover,
   normalizePaymentMethod,
   getOrderPaymentBreakdown,
@@ -453,7 +455,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
       return INITIAL_PARTNER_INVESTMENTS;
     }
   });
-  const [ingresosViewMode, setIngresosViewMode] = useState('todos'); // 'todos' | 'inversiones' | 'ventas'
+  const [ingresosViewMode, setIngresosViewMode] = useState('ventas'); // 'ventas' | 'inversiones'
   const [cashMovementFilter, setCashMovementFilter] = useState('todos'); // 'todos' | 'entradas' | 'salidas' | 'inversiones'
   const [investmentsSearchQuery, setInvestmentsSearchQuery] = useState('');
   const [dispatchZones, setDispatchZones] = useState(INITIAL_DISPATCH_ZONES);
@@ -6076,6 +6078,37 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
     };
   }, [periodFilteredInvestments]);
 
+  // Acumulado histórico total de aportes de capital por socio (independiente del mes filtrado)
+  const allTimeInvestmentsSummary = useMemo(() => {
+    const totalAmount = investments.reduce((acc, i) => acc + (Number(i.amount) || 0), 0);
+    const count = investments.length;
+    const byPartnerMap = {};
+    investments.forEach((inv) => {
+      const name = inv.partnerName || 'Socio No Especificado';
+      if (!byPartnerMap[name]) {
+        byPartnerMap[name] = {
+          name,
+          rut: inv.partnerRut || '',
+          total: 0,
+          count: 0,
+          lastDate: inv.date,
+        };
+      }
+      byPartnerMap[name].total += Number(inv.amount) || 0;
+      byPartnerMap[name].count += 1;
+      if ((inv.date || '') > (byPartnerMap[name].lastDate || '')) {
+        byPartnerMap[name].lastDate = inv.date;
+      }
+    });
+    const partnersList = Object.values(byPartnerMap)
+      .map((p) => ({
+        ...p,
+        percent: totalAmount > 0 ? ((p.total / totalAmount) * 100).toFixed(1) : '0.0',
+      }))
+      .sort((a, b) => b.total - a.total);
+    return { totalAmount, count, partnersList };
+  }, [investments]);
+
   // Helper para calcular la comisión retenida por uso de Máquina de Tarjeta (2,55%) o Botón de Pago Web (3,19%)
   // Cálculo exacto de comisiones (Checkout Pro 3,19% · Crédito físico 2,69% · Débito/Dinero MP 2,19% + 19% IVA, compatible con pago dividido)
   const calculateOrderPaymentFee = useCallback(
@@ -6477,30 +6510,15 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
 
     const totalRegisteredExpenses = periodFilteredExpenses.reduce((acc, e) => acc + (Number(e.amount) || 0), 0);
 
-    // Gastos que tienen factura y generan IVA Crédito Fiscal
-    const expensesIvaCredito = periodFilteredExpenses.reduce((sum, e) => {
-      if (
-        e.hasIvaCredit ||
-        e.documentType === 'factura' ||
-        (e.documentNumber && e.documentNumber.startsWith('FAC'))
-      ) {
-        const amt = Number(e.amount) || 0;
-        const neto = Math.round(amt / 1.19);
-        return sum + (amt - neto);
-      }
-      return sum;
-    }, 0);
+    // Gastos que tienen factura y generan IVA Crédito Fiscal (misma fuente de verdad que F29)
+    const expensesIvaCredito = periodFilteredExpenses.reduce(
+      (sum, e) => sum + getExpenseIvaCreditAmount(e),
+      0
+    );
 
-    const expensesNetoWithFactura = periodFilteredExpenses.reduce((sum, e) => {
-      if (
-        e.hasIvaCredit ||
-        e.documentType === 'factura' ||
-        (e.documentNumber && e.documentNumber.startsWith('FAC'))
-      ) {
-        return sum + Math.round((Number(e.amount) || 0) / 1.19);
-      }
-      return sum;
-    }, 0);
+    const expensesNetoWithFactura = periodFilteredExpenses
+      .filter((e) => isExpenseWithIvaCredit(e))
+      .reduce((sum, e) => sum + getExpenseNetoAmount(e), 0);
 
     const expensesSinCredito = totalRegisteredExpenses - (expensesNetoWithFactura + expensesIvaCredito);
 
@@ -6730,6 +6748,22 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
       financesPeriodFilter,
     ]
   );
+
+  // Foto oficial vigente del período: si el mes ya está cerrado, todas las pestañas respetan su snapshot congelado
+  const activePeriodClosing = useMemo(
+    () =>
+      financesPeriodFilter !== 'todos'
+        ? (monthlyClosings || []).find((c) => c.period === financesPeriodFilter) || null
+        : null,
+    [financesPeriodFilter, monthlyClosings]
+  );
+
+  const effectiveStatement = useMemo(() => {
+    if (activePeriodClosing?.snapshot?.waterfall && activePeriodClosing?.snapshot?.partners) {
+      return activePeriodClosing.snapshot;
+    }
+    return monthlyStatement;
+  }, [activePeriodClosing, monthlyStatement]);
 
   const handleCloseMonthlyPeriod = useCallback(
     async (periodKey, statementSnapshot, notes = '') => {
@@ -11670,6 +11704,11 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                 sortTs: cl.paidAt ? new Date(cl.paidAt).getTime() : getSortableTimestamp({ date: `${cl.period}-28` }),
               }));
 
+            const periodPaidClosingsOutflow = paidClosingsMovements.reduce((sum, m) => sum + (Number(m.amount) || 0), 0);
+            const periodTotalPaidOutflows = financialMetrics.totalRegisteredOutflows + periodPaidClosingsOutflow;
+            const periodNetCashFlow = financialMetrics.totalCashInflows - periodTotalPaidOutflows;
+            const totalPaidOutflowsCount = paidOutflowsList.length + paidClosingsMovements.length;
+
             const allCashMovements = [
               ...combinedIngresosList.map((ing) => ({
                 ...ing,
@@ -11690,18 +11729,13 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
               ...paidClosingsMovements,
             ].sort((a, b) => (b.sortTs || 0) - (a.sortTs || 0));
 
-            const currentPeriodClosing =
-              financesPeriodFilter !== 'todos'
-                ? (monthlyClosings || []).find((c) => c.period === financesPeriodFilter) || null
-                : null;
-
             return (
               <div className="space-y-6 animate-in fade-in duration-300">
                 {/* ========================================================================= */}
                 {/* SUB-TABS CAPSULE & PERIOD SELECTOR (FinSet Bento UI)                      */}
                 {/* ========================================================================= */}
                 <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-4 sm:p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-                  {/* Sub-pestañas FinSet */}
+                  {/* Sub-pestañas FinSet (orden lógico minimalista) */}
                   <div className="inline-flex items-center p-1.5 rounded-full bg-[#F8FAFC] border border-[#EAECEF] gap-1 overflow-x-auto max-w-full scrollbar-none self-start xl:self-auto">
                     {/* TAB 1: RESUMEN */}
                     <button
@@ -11727,21 +11761,42 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                     >
                       <FileCheck2 className={`w-3.5 h-3.5 ${financesSubTab === 'resultado' ? 'text-white' : 'text-slate-400'}`} />
                       <span>Resultado y Cierre</span>
-                      {currentPeriodClosing && (
+                      {activePeriodClosing && (
                         <span
                           className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${financesSubTab === 'resultado'
                             ? 'bg-white/20 text-white'
-                            : currentPeriodClosing.status === 'pagado'
+                            : activePeriodClosing.status === 'pagado'
                               ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
                               : 'bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A]'
                             }`}
                         >
-                          {currentPeriodClosing.status === 'pagado' ? 'Pagado' : 'Cerrado'}
+                          {activePeriodClosing.status === 'pagado' ? 'Pagado' : 'Cerrado'}
                         </span>
                       )}
                     </button>
 
-                    {/* TAB 3: GASTOS */}
+                    {/* TAB 3: VENTAS Y APORTES */}
+                    <button
+                      type="button"
+                      onClick={() => setFinancesSubTab('ingresos')}
+                      className={`inline-flex items-center gap-2 px-4 py-2 rounded-full font-semibold text-xs transition-all cursor-pointer whitespace-nowrap ${financesSubTab === 'ingresos'
+                        ? 'bg-[#D97706] text-white shadow-xs'
+                        : 'text-slate-600 hover:text-[#111827] hover:bg-white'
+                        }`}
+                    >
+                      <TrendingUp className={`w-3.5 h-3.5 ${financesSubTab === 'ingresos' ? 'text-white' : 'text-slate-400'}`} />
+                      <span>Ventas y Aportes</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${financesSubTab === 'ingresos'
+                          ? 'bg-white/20 text-white'
+                          : 'bg-white text-slate-600 border border-[#EAECEF]'
+                          }`}
+                      >
+                        {periodFilteredOrders.length}
+                      </span>
+                    </button>
+
+                    {/* TAB 4: COMPRAS Y GASTOS */}
                     <button
                       type="button"
                       onClick={() => setFinancesSubTab('gastos')}
@@ -11751,7 +11806,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                         }`}
                     >
                       <Receipt className={`w-3.5 h-3.5 ${financesSubTab === 'gastos' ? 'text-white' : 'text-slate-400'}`} />
-                      <span>Gastos</span>
+                      <span>Compras y Gastos</span>
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${financesSubTab === 'gastos'
                           ? 'bg-white/20 text-white'
@@ -11762,28 +11817,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                       </span>
                     </button>
 
-                    {/* TAB 4: INGRESOS */}
-                    <button
-                      type="button"
-                      onClick={() => setFinancesSubTab('ingresos')}
-                      className={`inline-flex items-center gap-2 px-4 py-2 rounded-full font-semibold text-xs transition-all cursor-pointer whitespace-nowrap ${financesSubTab === 'ingresos'
-                        ? 'bg-[#D97706] text-white shadow-xs'
-                        : 'text-slate-600 hover:text-[#111827] hover:bg-white'
-                        }`}
-                    >
-                      <TrendingUp className={`w-3.5 h-3.5 ${financesSubTab === 'ingresos' ? 'text-white' : 'text-slate-400'}`} />
-                      <span>Ingresos</span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${financesSubTab === 'ingresos'
-                          ? 'bg-white/20 text-white'
-                          : 'bg-white text-slate-600 border border-[#EAECEF]'
-                          }`}
-                      >
-                        {periodFilteredOrders.length + periodFilteredInvestments.length}
-                      </span>
-                    </button>
-
-                    {/* TAB 5: F29 */}
+                    {/* TAB 5: IVA (F29) */}
                     <button
                       type="button"
                       onClick={() => setFinancesSubTab('f29')}
@@ -11793,7 +11827,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                         }`}
                     >
                       <Calculator className={`w-3.5 h-3.5 ${financesSubTab === 'f29' ? 'text-white' : 'text-slate-400'}`} />
-                      <span>F29 (IVA)</span>
+                      <span>IVA (F29)</span>
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${financesSubTab === 'f29'
                           ? 'bg-white/20 text-white'
@@ -11807,7 +11841,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                     </button>
                   </div>
 
-                  {/* Selector de período contable */}
+                  {/* Selector de período único */}
                   <div className="flex flex-wrap items-center justify-between xl:justify-end gap-3 pt-3 xl:pt-0 border-t xl:border-t-0 border-[#EAECEF]">
                     <div className="flex items-center gap-2.5">
                       <div className="w-9 h-9 rounded-2xl bg-[#FEF3C7] border border-[#FDE68A]/60 flex items-center justify-center text-[#D97706] shrink-0">
@@ -11816,15 +11850,15 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                       <div>
                         <div className="flex items-center gap-2">
                           <span className="text-[11px] font-medium text-slate-500">
-                            Período contable
+                            Período
                           </span>
                           {financesPeriodFilter !== 'todos' ? (
                             <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#D97706] border border-[#FDE68A]/70">
-                              Mes filtrado
+                              Mensual
                             </span>
                           ) : (
                             <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#F8FAFC] text-slate-500 border border-[#EAECEF]">
-                              Consolidado
+                              Histórico
                             </span>
                           )}
                         </div>
@@ -11929,56 +11963,52 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                 {/* ========================================================================= */}
                 {financesSubTab === 'resumen' && (
                   <div className="space-y-6">
-                    {/* Top 4 KPI Cards (FinSet Bento UI — Pure White Cards) */}
+                    {/* Top 4 KPI Cards (minimalistas, sin .00, 100% cuadradas) */}
                     {(() => {
-                      const expensesFreight = periodFilteredExpenses
-                        .filter((e) => e.category === 'transporte' || e.category === 'flete')
-                        .reduce((s, e) => s + (Number(e.amount) || 0), 0);
-                      const allFreight = (financialMetrics.invoicesFreightBruto || 0) + expensesFreight;
-
                       const isIvaPayable = f29FilteredData.ivaBalance > 0;
                       const ivaAmount = Math.abs(f29FilteredData.ivaBalance);
+                      const profitBeforeIva = effectiveStatement?.waterfall?.profitBeforeIva ?? financialMetrics.netProfit;
+                      const partnerPool = effectiveStatement?.waterfall?.partnerPool ?? 0;
 
                       return (
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                          {/* Card 1: Ingresos totales (líquidos en banco del período) */}
+                          {/* Card 1: Plata en caja hoy (acumulada real) */}
                           <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 flex flex-col justify-between gap-4">
                             <div>
                               <div className="flex items-center justify-between gap-2">
                                 <span className="text-sm font-semibold text-slate-600">
-                                  Ingresos líquidos
+                                  Plata en caja hoy
                                 </span>
-                                <span className="w-9 h-9 rounded-2xl bg-[#FEF3C7] border border-[#FDE68A]/60 flex items-center justify-center text-[#D97706]">
-                                  <TrendingUp className="w-4 h-4" />
+                                <span className="w-9 h-9 rounded-2xl bg-emerald-50 border border-emerald-200/70 flex items-center justify-center text-emerald-700">
+                                  <Wallet className="w-4 h-4" />
                                 </span>
                               </div>
                               <div className="mt-3 flex items-baseline">
-                                <span className="text-2xl sm:text-[26px] font-extrabold text-[#111827] tracking-tight tabular-nums leading-none">
-                                  {formatCLP(financialMetrics.totalCashInflows)}
+                                <span className={`text-2xl sm:text-[26px] font-extrabold tracking-tight tabular-nums leading-none ${realCashPosition.realCashBalance < 0 ? 'text-rose-600' : 'text-[#111827]'}`}>
+                                  {formatCLP(realCashPosition.realCashBalance)}
                                 </span>
-                                <span className="finset-suffix text-sm font-semibold text-slate-300 ml-0.5">.00</span>
                               </div>
                             </div>
                             <div className="text-[11px] text-slate-500 font-medium space-y-1.5 pt-3 border-t border-[#EAECEF]">
                               <div className="flex justify-between gap-2">
-                                <span>Capital: <strong className="text-[#D97706] font-bold tabular-nums">+{formatCLP(financialMetrics.totalInvested)}</strong></span>
-                                <span>Ventas netas: <strong className="text-[#111827] font-bold tabular-nums">+{formatCLP(financialMetrics.totalNetSalesInBank)}</strong></span>
+                                <span>Entradas del mes:</span>
+                                <strong className="text-emerald-700 font-bold tabular-nums">+{formatCLP(financialMetrics.totalCashInflows)}</strong>
                               </div>
-                              <div className="text-[11px] text-slate-400 flex justify-between gap-2">
-                                <span className="truncate">Flujo mes: {formatCLP(financialMetrics.netCashBalance)}</span>
-                                <span className={`font-semibold shrink-0 ${realCashPosition.realCashBalance < 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
-                                  Caja real: {formatCLP(realCashPosition.realCashBalance)}
+                              <div className="flex justify-between gap-2 text-slate-400">
+                                <span>Flujo del mes:</span>
+                                <span className={`font-semibold tabular-nums ${periodNetCashFlow < 0 ? 'text-rose-600' : 'text-slate-700'}`}>
+                                  {periodNetCashFlow >= 0 ? '+' : ''}{formatCLP(periodNetCashFlow)}
                                 </span>
                               </div>
                             </div>
                           </div>
 
-                          {/* Card 2: Egresos pagados */}
+                          {/* Card 2: Salidas pagadas del mes (incluye facturas, gastos y cierres pagados) */}
                           <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 flex flex-col justify-between gap-4">
                             <div>
                               <div className="flex items-center justify-between gap-2">
                                 <span className="text-sm font-semibold text-slate-600">
-                                  Egresos pagados
+                                  Salidas pagadas
                                 </span>
                                 <span className="w-9 h-9 rounded-2xl bg-amber-50 border border-amber-200/70 flex items-center justify-center text-amber-600">
                                   <Receipt className="w-4 h-4" />
@@ -11986,56 +12016,62 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                               </div>
                               <div className="mt-3 flex items-baseline">
                                 <span className="text-2xl sm:text-[26px] font-extrabold text-[#111827] tracking-tight tabular-nums leading-none">
-                                  {formatCLP(financialMetrics.totalRegisteredOutflows)}
+                                  {formatCLP(periodTotalPaidOutflows)}
                                 </span>
-                                <span className="finset-suffix text-sm font-semibold text-slate-300 ml-0.5">.00</span>
                               </div>
                             </div>
                             <div className="text-[11px] text-slate-500 font-medium space-y-1.5 pt-3 border-t border-[#EAECEF]">
                               <div className="flex justify-between gap-2">
-                                <span>Fact. pag.: <strong className="text-[#111827] font-bold tabular-nums">{formatCLP(financialMetrics.paidInvoicesTotalBruto)}</strong></span>
-                                <span>Operac.: <strong className="text-[#111827] font-bold tabular-nums">{formatCLP(financialMetrics.totalRegisteredExpenses)}</strong></span>
+                                <span>Stock: <strong className="text-[#111827] font-bold tabular-nums">{formatCLP(financialMetrics.paidInvoicesTotalBruto)}</strong></span>
+                                <span>Gastos: <strong className="text-[#111827] font-bold tabular-nums">{formatCLP(financialMetrics.totalRegisteredExpenses)}</strong></span>
                               </div>
                               <div className="text-[11px] text-slate-400 flex justify-between gap-2">
                                 <span className="truncate">
-                                  {financialMetrics.pendingInvoicesTotalBruto > 0
-                                    ? `Por pagar: ${formatCLP(financialMetrics.pendingInvoicesTotalBruto)}`
-                                    : `Flete c/IVA: ${formatCLP(allFreight)}`}
+                                  {periodPaidClosingsOutflow > 0
+                                    ? `Socios: ${formatCLP(periodPaidClosingsOutflow)}`
+                                    : financialMetrics.pendingInvoicesTotalBruto > 0
+                                      ? `Por pagar: ${formatCLP(financialMetrics.pendingInvoicesTotalBruto)}`
+                                      : 'Sin facturas pendientes'}
                                 </span>
-                                <span className="text-[#D97706] font-semibold shrink-0">IVA créd.: +{formatCLP(financialMetrics.totalIvaCredito)}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setFinancesSubTab('gastos')}
+                                  className="text-[#D97706] hover:text-[#B45309] font-semibold cursor-pointer shrink-0"
+                                >
+                                  Ver detalle →
+                                </button>
                               </div>
                             </div>
                           </div>
 
-                          {/* Card 3: Utilidad real */}
+                          {/* Card 3: Ganancia del mes (alineada con Resultado y Cierre / foto cerrada) */}
                           <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 flex flex-col justify-between gap-4">
                             <div>
                               <div className="flex items-center justify-between gap-2">
                                 <span className="text-sm font-semibold text-slate-600">
-                                  Utilidad real
+                                  Ganancia del mes
                                 </span>
-                                <span className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${financialMetrics.netProfit >= 0
+                                <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${profitBeforeIva >= 0
                                   ? 'bg-emerald-50 text-emerald-700 border-emerald-200/70'
                                   : 'bg-rose-50 text-rose-700 border-rose-200/70'
                                   }`}>
-                                  {financialMetrics.netProfit >= 0 ? 'Ganancia' : 'Déficit'}
+                                  {activePeriodClosing ? 'Cerrado' : profitBeforeIva >= 0 ? 'Antes de IVA' : 'Déficit'}
                                 </span>
                               </div>
                               <div className="mt-3 flex items-baseline">
-                                <span className={`text-2xl sm:text-[26px] font-extrabold tracking-tight tabular-nums leading-none ${financialMetrics.netProfit >= 0 ? 'text-[#111827]' : 'text-rose-600'}`}>
-                                  {formatCLP(financialMetrics.netProfit)}
+                                <span className={`text-2xl sm:text-[26px] font-extrabold tracking-tight tabular-nums leading-none ${profitBeforeIva >= 0 ? 'text-[#111827]' : 'text-rose-600'}`}>
+                                  {formatCLP(profitBeforeIva)}
                                 </span>
-                                <span className="finset-suffix text-sm font-semibold text-slate-300 ml-0.5">.00</span>
                               </div>
                             </div>
                             <div className="text-[11px] font-medium space-y-1.5 pt-3 border-t border-[#EAECEF]">
                               <div className="text-[#D97706] flex justify-between font-semibold">
                                 <span>Pozo socios (tras IVA y 10%)</span>
-                                <span className="tabular-nums">{formatCLP(monthlyStatement.waterfall.partnerPool)}</span>
+                                <span className="tabular-nums">{formatCLP(partnerPool)}</span>
                               </div>
                               <div className="text-[11px] flex items-center justify-between gap-2">
                                 <span className="text-slate-400 truncate">
-                                  Margen ventas: {formatCLP(financialMetrics.grossMargin)} ({financialMetrics.grossMarginPercent}%)
+                                  Ventas: {formatCLP(effectiveStatement?.sales?.total ?? financialMetrics.totalSales)}
                                 </span>
                                 <button
                                   type="button"
@@ -12048,15 +12084,15 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                             </div>
                           </div>
 
-                          {/* Card 4: IVA próximo período */}
+                          {/* Card 4: IVA del período (F29) */}
                           <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 flex flex-col justify-between gap-4">
                             <div>
                               <div className="flex items-center justify-between gap-2">
                                 <span className="text-sm font-semibold text-slate-600">
-                                  IVA próximo período
+                                  IVA del período (F29)
                                 </span>
                                 <span
-                                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${isIvaPayable
+                                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${isIvaPayable
                                     ? 'bg-rose-50 text-rose-700 border-rose-200/70'
                                     : 'bg-[#FEF3C7] text-[#D97706] border-[#FDE68A]/80'
                                     }`}
@@ -12068,20 +12104,19 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                                 <span className={`text-2xl sm:text-[26px] font-extrabold tracking-tight tabular-nums leading-none ${isIvaPayable ? 'text-rose-600' : 'text-[#111827]'}`}>
                                   {isIvaPayable ? formatCLP(ivaAmount) : '$0'}
                                 </span>
-                                <span className="finset-suffix text-sm font-semibold text-slate-300 ml-0.5">.00</span>
                               </div>
                             </div>
                             <div className="text-[11px] text-slate-500 font-medium space-y-1.5 pt-3 border-t border-[#EAECEF]">
                               <div className="flex items-center justify-between">
                                 <span className={isIvaPayable ? 'text-rose-700 font-semibold' : 'text-[#D97706] font-semibold'}>
                                   {isIvaPayable
-                                    ? 'Pagar al SII día 20'
-                                    : `Remanente acumulado: +${formatCLP(ivaAmount)}`}
+                                    ? 'Pagar al SII el día 20'
+                                    : `Saldo a favor: +${formatCLP(ivaAmount)}`}
                                 </span>
                               </div>
                               <div className="text-[11px] flex items-center justify-between gap-2">
                                 <span className="text-slate-400 truncate">
-                                  Déb: {formatCLP(f29FilteredData.ivaDebito)} · Créd: {formatCLP(f29FilteredData.totalIvaCredito)}
+                                  Ventas: {formatCLP(f29FilteredData.ivaDebito)} · Favor: {formatCLP(f29FilteredData.totalIvaCredito)}
                                 </span>
                                 <button
                                   type="button"
@@ -12091,117 +12126,6 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                                   Ver F29 →
                                 </button>
                               </div>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })()}
-
-                    {/* Flow Bar: Proporción Visual Real de Ingresos vs Egresos */}
-                    {(() => {
-                      const salesBase = financialMetrics.totalSales || 0;
-                      const cogsValue = salesBase > 0 ? financialMetrics.estimatedCOGS : 0;
-                      const opexValue = financialMetrics.totalOperatingExpenses || 0;
-                      const profitValue = financialMetrics.netProfit || 0;
-
-                      const cogsPct = salesBase > 0 ? (cogsValue / salesBase) * 100 : 0;
-                      const opexPct = salesBase > 0 ? (opexValue / salesBase) * 100 : 0;
-                      const profitPct = salesBase > 0 ? (profitValue / salesBase) * 100 : 0;
-
-                      const barCogs = Math.max(0, cogsValue);
-                      const barOpex = Math.max(0, opexValue);
-                      const barProfit = Math.max(0, profitValue);
-                      const barTotal = barCogs + barOpex + barProfit;
-                      const barCogsW = barTotal > 0 ? (barCogs / barTotal) * 100 : 0;
-                      const barOpexW = barTotal > 0 ? (barOpex / barTotal) * 100 : 0;
-                      const barProfitW = barTotal > 0 ? (barProfit / barTotal) * 100 : 0;
-
-                      return (
-                        <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-6 space-y-5">
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#EAECEF] pb-4">
-                            <div>
-                              <h3 className="text-base font-bold text-[#111827]">
-                                Distribución del flujo de caja
-                              </h3>
-                              <p className="text-xs text-slate-500 mt-0.5">
-                                Relación porcentual real de costos de mercadería, gastos de operación (incl. comisiones MP/POS) y utilidad neta sobre las ventas
-                              </p>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-slate-600">
-                              <span className="inline-flex items-center gap-1.5">
-                                <span className="w-2.5 h-2.5 rounded-full bg-[#D97706]" /> Stock ({cogsPct.toFixed(1)}%)
-                              </span>
-                              <span className="inline-flex items-center gap-1.5">
-                                <span className="w-2.5 h-2.5 rounded-full bg-[#F5BA13]" /> Operación ({opexPct.toFixed(1)}%)
-                              </span>
-                              <span className="inline-flex items-center gap-1.5">
-                                <span className={`w-2.5 h-2.5 rounded-full ${profitValue >= 0 ? 'bg-[#78350F]' : 'bg-rose-600'}`} /> Utilidad real ({profitPct.toFixed(1)}%)
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Barra Proporcional Real */}
-                          {barTotal > 0 ? (
-                            <div className="w-full h-3 rounded-full bg-[#F8FAFC] border border-[#EAECEF] overflow-hidden flex gap-0.5 p-0.5">
-                              {barCogsW > 0 && (
-                                <div
-                                  className="h-full first:rounded-l-full last:rounded-r-full bg-[#D97706] transition-all duration-500"
-                                  style={{ width: `${barCogsW.toFixed(2)}%` }}
-                                  title={`Costo mercadería (COGS): ${formatCLP(cogsValue)} (${cogsPct.toFixed(1)}%)`}
-                                />
-                              )}
-                              {barOpexW > 0 && (
-                                <div
-                                  className="h-full first:rounded-l-full last:rounded-r-full bg-[#F5BA13] transition-all duration-500"
-                                  style={{ width: `${barOpexW.toFixed(2)}%` }}
-                                  title={`Gastos operacionales + comisiones MP/POS: ${formatCLP(opexValue)} (${opexPct.toFixed(1)}%)`}
-                                />
-                              )}
-                              {barProfitW > 0 && (
-                                <div
-                                  className="h-full first:rounded-l-full last:rounded-r-full bg-[#78350F] transition-all duration-500"
-                                  style={{ width: `${barProfitW.toFixed(2)}%` }}
-                                  title={`Utilidad neta: ${formatCLP(profitValue)} (${profitPct.toFixed(1)}%)`}
-                                />
-                              )}
-                            </div>
-                          ) : (
-                            <div className="w-full py-2 px-3 rounded-full bg-[#F8FAFC] border border-dashed border-[#EAECEF] text-center text-[11px] text-slate-400 font-medium">
-                              Sin ventas ni gastos operacionales registrados en este período
-                            </div>
-                          )}
-
-                          {/* Resumen en 3 cajas limpias FinSet */}
-                          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 text-xs">
-                            <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-[#EAECEF] space-y-1.5">
-                              <div className="flex items-center gap-2">
-                                <span className="w-2 h-2 rounded-full bg-[#D97706]" />
-                                <span className="font-semibold text-slate-600 text-xs">Costo mercadería vendida (COGS)</span>
-                              </div>
-                              <div className="font-extrabold text-[#111827] text-lg tabular-nums">{formatCLP(cogsValue)}</div>
-                              <span className="text-[11px] text-slate-400 block">Reposición real c/IVA de unidades vendidas</span>
-                            </div>
-                            <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-[#EAECEF] space-y-1.5">
-                              <div className="flex items-center gap-2">
-                                <span className="w-2 h-2 rounded-full bg-[#F5BA13]" />
-                                <span className="font-semibold text-slate-600 text-xs">Gastos operacionales y comisiones</span>
-                              </div>
-                              <div className="font-extrabold text-[#111827] text-lg tabular-nums">{formatCLP(opexValue)}</div>
-                              <span className="text-[11px] text-slate-400 block">
-                                Gastos: {formatCLP(financialMetrics.totalRegisteredExpenses)} · Com. MP/POS: {formatCLP(financialMetrics.mpTotalCostWithIva)}
-                              </span>
-                            </div>
-                            <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-[#EAECEF] space-y-1.5">
-                              <div className="flex items-center gap-2">
-                                <span className={`w-2 h-2 rounded-full ${profitValue >= 0 ? 'bg-[#78350F]' : 'bg-rose-600'}`} />
-                                <span className="font-semibold text-slate-600 text-xs">Margen neto final disponible</span>
-                              </div>
-                              <div className={`font-extrabold text-lg tabular-nums ${profitValue >= 0 ? 'text-[#111827]' : 'text-rose-600'}`}>
-                                {formatCLP(profitValue)}
-                              </div>
-                              <span className="text-[11px] text-slate-400 block">
-                                {profitValue >= 0 ? 'Ganancia neta retenida por la empresa' : 'Déficit operacional del período'}
-                              </span>
                             </div>
                           </div>
                         </div>
@@ -12260,8 +12184,8 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                               <Package className="w-4 h-4" />
                             </div>
                             <div>
-                              <h3 className="text-sm font-bold text-[#111827]">Capital activo en bodega</h3>
-                              <p className="text-[11px] text-slate-400 font-medium mt-0.5">Valorización actual del stock físico</p>
+                              <h3 className="text-sm font-bold text-[#111827]">Stock actual en bodega</h3>
+                              <p className="text-[11px] text-slate-400 font-medium mt-0.5">Valor de la mercadería disponible para vender</p>
                             </div>
                           </div>
                           <span className="px-3 py-1 rounded-full bg-[#F8FAFC] border border-[#EAECEF] text-xs text-slate-600 font-semibold tabular-nums">
@@ -12271,218 +12195,17 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                           <div className="p-3.5 rounded-2xl bg-[#F8FAFC] border border-[#EAECEF] space-y-1">
-                            <span className="text-slate-500 text-[11px] font-medium">Costo invertido c/IVA</span>
+                            <span className="text-slate-500 text-[11px] font-medium">Invertido en stock (c/IVA)</span>
                             <div className="font-extrabold text-[#111827] tabular-nums text-base">{formatCLP(financialMetrics.totalInventoryCostWithIva)}</div>
-                            <span className="text-[11px] text-slate-400 block">Neto s/IVA: {formatCLP(financialMetrics.totalInventoryCostNeto)}</span>
+                            <span className="text-[11px] text-slate-400 block">Sin IVA: {formatCLP(financialMetrics.totalInventoryCostNeto)}</span>
                           </div>
                           <div className="p-3.5 rounded-2xl bg-[#FEF3C7]/50 border border-[#FDE68A]/70 space-y-1">
-                            <span className="text-[#78350F] text-[11px] font-semibold">Venta estimada (PVP)</span>
+                            <span className="text-[#78350F] text-[11px] font-semibold">Valor de venta estimado</span>
                             <div className="font-extrabold text-[#D97706] tabular-nums text-base">{formatCLP(financialMetrics.totalInventoryPVP)}</div>
                             <span className="text-[11px] text-[#D97706] font-medium block">
-                              Margen est.: +{formatCLP(Math.max(0, financialMetrics.totalInventoryPVP - financialMetrics.totalInventoryCostWithIva))}
+                              Ganancia potencial: +{formatCLP(Math.max(0, financialMetrics.totalInventoryPVP - financialMetrics.totalInventoryCostWithIva))}
                             </span>
                           </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Acceso Rápido a Últimos Movimientos (3 Columnas: Capital, Egresos, Ventas) */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                      {/* Columna 1: Aportes de Capital (Socios) */}
-                      <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-6 space-y-4">
-                        <div className="flex items-center justify-between gap-2 border-b border-[#EAECEF] pb-4">
-                          <div className="flex items-center gap-2.5">
-                            <div className="w-9 h-9 rounded-2xl bg-[#FEF3C7] border border-[#FDE68A]/60 flex items-center justify-center text-[#D97706] shrink-0">
-                              <Landmark className="w-4 h-4" />
-                            </div>
-                            <div>
-                              <h3 className="text-sm font-bold text-[#111827]">Aportes de capital</h3>
-                              <p className="text-[11px] text-slate-400">Inyecciones de socios ({periodFilteredInvestments.length})</p>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setFinancesSubTab('ingresos');
-                              setIngresosViewMode('inversiones');
-                            }}
-                            className="text-[#D97706] hover:text-[#B45309] font-semibold text-xs cursor-pointer shrink-0"
-                          >
-                            Ver todos →
-                          </button>
-                        </div>
-
-                        <div className="space-y-2.5">
-                          {periodFilteredInvestments.length === 0 ? (
-                            <div className="p-5 rounded-2xl bg-[#F8FAFC] border border-dashed border-[#EAECEF] text-center space-y-2.5">
-                              <p className="text-xs text-slate-500 font-medium">No hay aportes registrados en este período</p>
-                              <button
-                                type="button"
-                                onClick={() => setIsAddInvestmentModalOpen(true)}
-                                className="px-4 py-2 rounded-full bg-[#D97706] hover:bg-[#B45309] text-white text-xs font-semibold transition-colors cursor-pointer"
-                              >
-                                + Registrar inversión
-                              </button>
-                            </div>
-                          ) : (
-                            periodFilteredInvestments.slice(0, 3).map((inv, idx) => (
-                              <div key={inv.id || idx} className="p-3.5 rounded-2xl bg-[#F8FAFC] border border-[#EAECEF] flex items-center justify-between gap-3 text-xs">
-                                <div className="min-w-0">
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#FEF3C7] text-[#D97706] border border-[#FDE68A]/70">
-                                      {inv.investmentTypeLabel || (inv.investmentType === 'capital_inicial' ? 'Capital inicial' : 'Aporte')}
-                                    </span>
-                                    <span className="font-mono text-[10px] text-slate-400">#{inv.id}</span>
-                                  </div>
-                                  <div className="font-bold text-[#111827] truncate mt-1">{inv.partnerName}</div>
-                                  <div className="text-[11px] text-slate-400">{formatCLPDate(inv.date)} · {inv.paymentMethod || 'Transferencia'}</div>
-                                </div>
-                                <div className="text-right shrink-0">
-                                  <div className="font-extrabold text-emerald-700 tabular-nums text-sm">+{formatCLP(inv.amount)}</div>
-                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/70 inline-block mt-1">
-                                    Acreditado
-                                  </span>
-                                </div>
-                              </div>
-                            ))
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Columna 2: Quick Gastos (Egresos) */}
-                      <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-6 space-y-4">
-                        <div className="flex items-center justify-between gap-2 border-b border-[#EAECEF] pb-4">
-                          <div className="flex items-center gap-2.5">
-                            <div className="w-9 h-9 rounded-2xl bg-amber-50 border border-amber-200/70 flex items-center justify-center text-amber-600 shrink-0">
-                              <Receipt className="w-4 h-4" />
-                            </div>
-                            <div>
-                              <h3 className="text-sm font-bold text-[#111827]">Egresos recientes</h3>
-                              <p className="text-[11px] text-slate-400">Facturas de stock y gastos ({combinedGastosList.length})</p>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setFinancesSubTab('gastos')}
-                            className="text-[#D97706] hover:text-[#B45309] font-semibold text-xs cursor-pointer shrink-0"
-                          >
-                            Ver todos →
-                          </button>
-                        </div>
-
-                        <div className="space-y-2.5">
-                          {combinedGastosList.length === 0 ? (
-                            <div className="p-5 rounded-2xl bg-[#F8FAFC] border border-dashed border-[#EAECEF] text-center">
-                              <p className="text-xs text-slate-500 font-medium">Sin egresos en este período</p>
-                            </div>
-                          ) : (
-                            combinedGastosList.slice(0, 3).map((item, idx) => {
-                              const isPaid = (item.status || '').toLowerCase() === 'pagada' || (item.status || '').toLowerCase() === 'pagado';
-                              const isOverdue = (item.status || '').toLowerCase() === 'vencida';
-
-                              return (
-                                <div
-                                  key={idx}
-                                  onClick={() => {
-                                    if (item.type === 'factura') {
-                                      const fullInv = invoices.find((i) => i.invoiceNumber === item.id) || item;
-                                      setSelectedInvoiceModal(fullInv);
-                                    }
-                                  }}
-                                  className={`p-3.5 rounded-2xl bg-[#F8FAFC] border border-[#EAECEF] flex items-center justify-between gap-3 text-xs transition-all ${item.type === 'factura'
-                                    ? 'cursor-pointer hover:bg-[#FEF3C7]/35 hover:border-[#FDE68A]'
-                                    : 'hover:bg-slate-100/60'
-                                    }`}
-                                >
-                                  <div className="min-w-0 flex-1">
-                                    <div className="flex items-center gap-1.5 flex-wrap">
-                                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${item.type === 'factura' ? 'bg-[#FEF3C7] text-[#D97706] border-[#FDE68A]/80' : 'bg-amber-50 text-amber-800 border-amber-200/70'}`}>
-                                        {item.type === 'factura' ? 'Factura stock' : 'Gasto'}
-                                      </span>
-                                      <span className="font-mono text-[10px] text-slate-400">{item.id ? `#${item.id}` : ''}</span>
-                                    </div>
-                                    <div className="font-bold text-[#111827] truncate mt-1">{item.provider}</div>
-                                    <div className="text-[11px] text-slate-400 truncate">{formatCLPDate(item.date)} · {item.description}</div>
-                                  </div>
-                                  <div className="text-right shrink-0 flex flex-col items-end">
-                                    <div className="font-extrabold text-[#111827] tabular-nums text-sm leading-tight">{formatCLP(item.total)}</div>
-                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold capitalize border mt-1 ${isPaid
-                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200/70'
-                                      : isOverdue
-                                        ? 'bg-rose-50 text-rose-700 border-rose-200/70'
-                                        : 'bg-amber-50 text-amber-700 border-amber-200/70'
-                                      }`}>
-                                      {item.status || 'Pendiente'}
-                                    </span>
-                                  </div>
-                                </div>
-                              );
-                            })
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Columna 3: Quick Ventas */}
-                      <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-6 space-y-4">
-                        <div className="flex items-center justify-between gap-2 border-b border-[#EAECEF] pb-4">
-                          <div className="flex items-center gap-2.5">
-                            <div className="w-9 h-9 rounded-2xl bg-[#FEF3C7] border border-[#FDE68A]/60 flex items-center justify-center text-[#D97706] shrink-0">
-                              <ShoppingBag className="w-4 h-4" />
-                            </div>
-                            <div>
-                              <h3 className="text-sm font-bold text-[#111827]">Ventas recientes</h3>
-                              <p className="text-[11px] text-slate-400">Pedidos web y mesón ({periodFilteredOrders.length})</p>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setFinancesSubTab('ingresos');
-                              setIngresosViewMode('ventas');
-                            }}
-                            className="text-[#D97706] hover:text-[#B45309] font-semibold text-xs cursor-pointer shrink-0"
-                          >
-                            Ver todas →
-                          </button>
-                        </div>
-
-                        <div className="space-y-2.5">
-                          {periodFilteredOrders.length === 0 ? (
-                            <div className="p-5 rounded-2xl bg-[#F8FAFC] border border-dashed border-[#EAECEF] text-center">
-                              <p className="text-xs text-slate-500 font-medium">Sin ventas registradas en este período</p>
-                            </div>
-                          ) : (
-                            periodFilteredOrders.slice(0, 3).map((ord) => {
-                              const isManual = ord.channel === 'manual';
-                              return (
-                                <div
-                                  key={ord.id}
-                                  onClick={() => setSelectedOrderModal(ord)}
-                                  className="p-3.5 rounded-2xl bg-[#F8FAFC] hover:bg-[#FEF3C7]/35 hover:border-[#FDE68A] border border-[#EAECEF] flex items-center justify-between gap-3 text-xs transition-all cursor-pointer"
-                                  title="Clic para ver detalle del pedido"
-                                >
-                                  <div className="min-w-0">
-                                    <div className="flex items-center gap-1.5">
-                                      <span className="font-mono text-[10px] text-slate-500">{ord.id}</span>
-                                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${isManual ? 'bg-[#FAF8F4] text-[#78350F] border-[#FDE68A]' : 'bg-[#FEF3C7] text-[#D97706] border-[#FDE68A]'}`}>
-                                        {isManual ? 'Manual' : 'Web'}
-                                      </span>
-                                    </div>
-                                    <div className="font-bold text-[#111827] truncate mt-1">
-                                      {(typeof ord.customer === 'string' ? ord.customer : ord.customer?.name) || ord.customerName || ord.customer_name || 'Cliente tienda'}
-                                    </div>
-                                    <div className="text-[11px] text-slate-400">{ord.date} · {ord.paymentMethod}</div>
-                                  </div>
-                                  <div className="text-right shrink-0">
-                                    <div className="font-extrabold text-[#111827] tabular-nums text-sm">{formatCLP(ord.total)}</div>
-                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/70 inline-block mt-1">
-                                      {ord.status}
-                                    </span>
-                                  </div>
-                                </div>
-                              );
-                            })
-                          )}
                         </div>
                       </div>
                     </div>
@@ -12496,21 +12219,24 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                               Libro diario de caja
                             </h3>
                             <span className="px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#D97706] border border-[#FDE68A]/70 text-[11px] font-semibold">
-                              Registro unificado
+                              Movimientos reales
                             </span>
                           </div>
                           <p className="text-xs text-slate-500 mt-0.5">
-                            Entradas netas acreditadas en banco y salidas efectivamente pagadas (facturas pendientes excluidas hasta su pago)
+                            Todo el dinero que entró y salió efectivamente en este período (las facturas pendientes aparecen cuando se pagan)
                           </p>
                         </div>
 
-                        {/* Movement Quick Filter Buttons */}
+                        {/* Movement Quick Filter Buttons (contadores 100% cuadrados) */}
                         <div className="inline-flex items-center p-1 rounded-full bg-[#F8FAFC] border border-[#EAECEF] gap-1 flex-wrap self-start lg:self-auto">
                           {[
                             { id: 'todos', label: `Todos (${allCashMovements.length})` },
                             { id: 'entradas', label: `Entradas (${combinedIngresosList.length})` },
-                            { id: 'salidas', label: `Salidas pagadas (${paidOutflowsList.length})` },
-                            { id: 'inversiones', label: `Capital socios (${periodFilteredInvestments.length})` },
+                            { id: 'salidas', label: `Salidas pagadas (${totalPaidOutflowsCount})` },
+                            { id: 'inversiones', label: `Aportes (${periodFilteredInvestments.length})` },
+                            ...(paidClosingsMovements.length > 0
+                              ? [{ id: 'cierres', label: `Socios (${paidClosingsMovements.length})` }]
+                              : []),
                           ].map((flt) => (
                             <button
                               key={flt.id}
@@ -12536,6 +12262,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                           if (cashMovementFilter === 'entradas') return mov.isPositive;
                           if (cashMovementFilter === 'salidas') return !mov.isPositive;
                           if (cashMovementFilter === 'inversiones') return mov.type === 'inversion';
+                          if (cashMovementFilter === 'cierres') return mov.type === 'cierre_socios';
                           return true;
                         });
                         const visibleMovements = filteredMovements.slice(0, cashMovementsLimit);
@@ -12626,11 +12353,11 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                 )}
 
                 {/* ========================================================================= */}
-                {/* PESTAÑA 2: GASTOS (Unificación de Facturas Stock + Gastos Operacionales)   */}
+                {/* PESTAÑA: COMPRAS Y GASTOS (Facturas Stock + Gastos del mes)               */}
                 {/* ========================================================================= */}
                 {financesSubTab === 'gastos' && (
                   <div className="space-y-6">
-                    {/* Header de Gastos (FinSet Bento UI) */}
+                    {/* Header de Compras y Gastos */}
                     <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                       <div className="flex items-start sm:items-center gap-3.5">
                         <div className="w-11 h-11 rounded-2xl bg-[#FEF3C7] border border-[#FDE68A]/60 flex items-center justify-center text-[#D97706] shrink-0">
@@ -12638,10 +12365,10 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                         </div>
                         <div>
                           <h2 className="text-lg font-bold text-[#111827] tracking-tight">
-                            Control integral de gastos y egresos
+                            Compras de stock y gastos del mes
                           </h2>
                           <p className="text-xs text-slate-500 mt-0.5">
-                            Facturas de compra de mercadería con carga automática de stock y gastos operacionales
+                            Separa claramente la mercadería que entra a bodega de los gastos propios del funcionamiento mensual
                           </p>
                         </div>
                       </div>
@@ -12667,27 +12394,26 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                       </div>
                     </div>
 
-                    {/* 4 FinSet Bento KPI Cards */}
+                    {/* 4 FinSet Bento KPI Cards (sin .00 y sin jerga contable) */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                       <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 flex flex-col justify-between gap-3">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-semibold text-slate-600">Egresos devengados</span>
-                          <span className="px-2.5 py-0.5 rounded-full bg-[#F8FAFC] border border-[#EAECEF] text-[11px] font-semibold text-slate-500">CLP</span>
+                          <span className="text-sm font-semibold text-slate-600">Total compras y gastos</span>
+                          <span className="px-2.5 py-0.5 rounded-full bg-[#F8FAFC] border border-[#EAECEF] text-[11px] font-semibold text-slate-500">Mes</span>
                         </div>
                         <div className="flex items-baseline">
                           <span className="text-2xl sm:text-[26px] font-extrabold text-[#111827] tracking-tight tabular-nums leading-none">
                             {formatCLP(financialMetrics.invoicesTotalBruto + financialMetrics.totalRegisteredExpenses)}
                           </span>
-                          <span className="finset-suffix text-sm font-semibold text-slate-300 ml-0.5">.00</span>
                         </div>
                         <span className="text-xs text-slate-400 font-medium pt-2 border-t border-[#EAECEF]">
-                          Pagados: {formatCLP(financialMetrics.totalRegisteredOutflows)} · Por pagar: {formatCLP(financialMetrics.pendingInvoicesTotalBruto)}
+                          Pagado: {formatCLP(financialMetrics.totalRegisteredOutflows)} · Por pagar: {formatCLP(financialMetrics.pendingInvoicesTotalBruto)}
                         </span>
                       </div>
 
                       <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 flex flex-col justify-between gap-3">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-semibold text-slate-600">Facturas de stock</span>
+                          <span className="text-sm font-semibold text-slate-600">Compras de stock</span>
                           <span className="w-8 h-8 rounded-2xl bg-[#FEF3C7] border border-[#FDE68A]/60 flex items-center justify-center text-[#D97706]">
                             <Package className="w-4 h-4" />
                           </span>
@@ -12696,16 +12422,15 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                           <span className="text-2xl sm:text-[26px] font-extrabold text-[#111827] tracking-tight tabular-nums leading-none">
                             {formatCLP(financialMetrics.invoicesTotalBruto)}
                           </span>
-                          <span className="finset-suffix text-sm font-semibold text-slate-300 ml-0.5">.00</span>
                         </div>
                         <span className="text-xs text-[#D97706] font-medium pt-2 border-t border-[#EAECEF]">
-                          {periodFilteredInvoices.length} facturas (incl. flete c/IVA) · +{financialMetrics.invoicesTotalUnits} un.
+                          {periodFilteredInvoices.length} factura(s) · +{financialMetrics.invoicesTotalUnits} un. a bodega
                         </span>
                       </div>
 
                       <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 flex flex-col justify-between gap-3">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-semibold text-slate-600">Gastos operacionales</span>
+                          <span className="text-sm font-semibold text-slate-600">Gastos del mes</span>
                           <span className="w-8 h-8 rounded-2xl bg-amber-50 border border-amber-200/70 flex items-center justify-center text-amber-600">
                             <Receipt className="w-4 h-4" />
                           </span>
@@ -12714,31 +12439,29 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                           <span className="text-2xl sm:text-[26px] font-extrabold text-[#111827] tracking-tight tabular-nums leading-none">
                             {formatCLP(financialMetrics.totalRegisteredExpenses)}
                           </span>
-                          <span className="finset-suffix text-sm font-semibold text-slate-300 ml-0.5">.00</span>
                         </div>
                         <span className="text-xs text-slate-400 font-medium pt-2 border-t border-[#EAECEF]">
-                          {periodFilteredExpenses.length} comprobantes de gasto
+                          {periodFilteredExpenses.length} gasto(s) · se descuentan de la ganancia
                         </span>
                       </div>
 
                       <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 flex flex-col justify-between gap-3">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-semibold text-slate-600">IVA crédito ahorrado</span>
-                          <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200/70 text-[11px] font-semibold text-emerald-700">SII</span>
+                          <span className="text-sm font-semibold text-slate-600">IVA a favor del mes</span>
+                          <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200/70 text-[11px] font-semibold text-emerald-700">19%</span>
                         </div>
                         <div className="flex items-baseline">
                           <span className="text-2xl sm:text-[26px] font-extrabold text-emerald-700 tracking-tight tabular-nums leading-none">
                             +{formatCLP(financialMetrics.totalIvaCredito)}
                           </span>
-                          <span className="finset-suffix text-sm font-semibold text-slate-300 ml-0.5">.00</span>
                         </div>
                         <span className="text-xs text-emerald-700 font-medium pt-2 border-t border-[#EAECEF]">
-                          A tu favor para rebajar en F29
+                          Solo este mes (ver saldo total en F29)
                         </span>
                       </div>
                     </div>
 
-                    {/* Segmented Sub-Capsule Filter (FinSet Pill Style) */}
+                    {/* Segmented Sub-Capsule Filter */}
                     <div className="flex justify-start sm:justify-center items-center w-full">
                       <div className="inline-flex items-center p-1.5 rounded-full bg-white border border-[#EAECEF] shadow-[0_2px_10px_rgba(15,23,42,0.025)] gap-1 overflow-x-auto max-w-full scrollbar-none">
                         <button
@@ -12749,7 +12472,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                             : 'text-slate-600 hover:text-[#111827] hover:bg-[#F8FAFC]'
                             }`}
                         >
-                          Todos los gastos ({periodFilteredInvoices.length + periodFilteredExpenses.length})
+                          Todos ({periodFilteredInvoices.length + periodFilteredExpenses.length})
                         </button>
 
                         <button
@@ -12761,7 +12484,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                             }`}
                         >
                           <Package className="w-3.5 h-3.5" />
-                          <span>Facturas proveedores ({periodFilteredInvoices.length})</span>
+                          <span>Facturas de stock ({periodFilteredInvoices.length})</span>
                         </button>
 
                         <button
@@ -12773,71 +12496,51 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                             }`}
                         >
                           <Receipt className="w-3.5 h-3.5" />
-                          <span>Gastos operacionales ({periodFilteredExpenses.length})</span>
+                          <span>Gastos del mes ({periodFilteredExpenses.length})</span>
                         </button>
                       </div>
                     </div>
 
-                    {/* VISTA 1: TODOS LOS GASTOS (Vista Unificada) */}
+                    {/* VISTA 1: TODOS (Vista Unificada) */}
                     {gastosTabFilter === 'todos' && (
                       <div className="space-y-4">
-                        {/* Category Breakdown Chips (incluye todas las categorías para cuadrar al 100%) */}
-                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">
-                          <div className="finset-card bg-white border border-[#EAECEF] rounded-2xl p-3.5 space-y-1">
-                            <div className="flex items-center gap-1.5">
-                              <span className="w-2 h-2 rounded-full bg-[#D97706]" />
-                              <span className="text-xs font-medium text-slate-500 truncate">Stock y fletes</span>
-                            </div>
-                            <div className="tabular-nums font-extrabold text-[#111827] text-sm">{formatCLP(financialMetrics.invoicesTotalBruto)}</div>
-                          </div>
-                          <div className="finset-card bg-white border border-[#EAECEF] rounded-2xl p-3.5 space-y-1">
-                            <div className="flex items-center gap-1.5">
-                              <span className="w-2 h-2 rounded-full bg-[#F5BA13]" />
-                              <span className="text-xs font-medium text-slate-500 truncate">Notaría y legal</span>
-                            </div>
-                            <div className="tabular-nums font-extrabold text-[#111827] text-sm">{formatCLP(financialMetrics.notariaExpenses)}</div>
-                          </div>
-                          <div className="finset-card bg-white border border-[#EAECEF] rounded-2xl p-3.5 space-y-1">
-                            <div className="flex items-center gap-1.5">
-                              <span className="w-2 h-2 rounded-full bg-amber-500" />
-                              <span className="text-xs font-medium text-slate-500 truncate">Combustible</span>
-                            </div>
-                            <div className="tabular-nums font-extrabold text-[#111827] text-sm">{formatCLP(financialMetrics.combustibleExpenses)}</div>
-                          </div>
-                          <div className="finset-card bg-white border border-[#EAECEF] rounded-2xl p-3.5 space-y-1">
-                            <div className="flex items-center gap-1.5">
-                              <span className="w-2 h-2 rounded-full bg-[#78350F]" />
-                              <span className="text-xs font-medium text-slate-500 truncate">Packaging</span>
-                            </div>
-                            <div className="tabular-nums font-extrabold text-[#111827] text-sm">{formatCLP(financialMetrics.packagingExpenses)}</div>
-                          </div>
-                          <div className="finset-card bg-white border border-[#EAECEF] rounded-2xl p-3.5 space-y-1">
-                            <div className="flex items-center gap-1.5">
-                              <span className="w-2 h-2 rounded-full bg-slate-500" />
-                              <span className="text-xs font-medium text-slate-500 truncate">Servicios y fijos</span>
-                            </div>
-                            <div className="tabular-nums font-extrabold text-[#111827] text-sm">{formatCLP(financialMetrics.fixedExpenses + financialMetrics.servicesExpenses)}</div>
-                          </div>
-                          <div className="finset-card bg-white border border-[#EAECEF] rounded-2xl p-3.5 space-y-1">
-                            <div className="flex items-center gap-1.5">
-                              <span className="w-2 h-2 rounded-full bg-sky-500" />
-                              <span className="text-xs font-medium text-slate-500 truncate">Mantenimiento</span>
-                            </div>
-                            <div className="tabular-nums font-extrabold text-[#111827] text-sm">{formatCLP(financialMetrics.maintenanceExpenses)}</div>
-                          </div>
-                          <div className="finset-card bg-white border border-[#EAECEF] rounded-2xl p-3.5 space-y-1">
-                            <div className="flex items-center gap-1.5">
-                              <span className="w-2 h-2 rounded-full bg-slate-400" />
-                              <span className="text-xs font-medium text-slate-500 truncate">Otros gastos</span>
-                            </div>
-                            <div className="tabular-nums font-extrabold text-[#111827] text-sm">{formatCLP(financialMetrics.otherExpenses)}</div>
-                          </div>
-                        </div>
+                        {/* Chips dinámicos: solo muestra categorías con movimientos > $0 y permite filtrar al hacer clic */}
+                        {(() => {
+                          const activeCategoryChips = [
+                            { id: 'facturas', label: 'Stock y fletes', amount: financialMetrics.invoicesTotalBruto, dot: 'bg-[#D97706]', action: () => setGastosTabFilter('facturas') },
+                            { id: 'fijo', label: 'Arriendo y fijos', amount: financialMetrics.fixedExpenses, dot: 'bg-slate-600', action: () => { setExpenseFilterCategory('fijo'); setGastosTabFilter('operacionales'); } },
+                            { id: 'servicios', label: 'Servicios básicos', amount: financialMetrics.servicesExpenses, dot: 'bg-slate-400', action: () => { setExpenseFilterCategory('servicios'); setGastosTabFilter('operacionales'); } },
+                            { id: 'packaging', label: 'Packaging', amount: financialMetrics.packagingExpenses, dot: 'bg-[#78350F]', action: () => { setExpenseFilterCategory('packaging'); setGastosTabFilter('operacionales'); } },
+                            { id: 'notaria', label: 'Notaría y legal', amount: financialMetrics.notariaExpenses, dot: 'bg-[#F5BA13]', action: () => { setExpenseFilterCategory('notaria'); setGastosTabFilter('operacionales'); } },
+                            { id: 'mantenimiento', label: 'Mantenimiento', amount: financialMetrics.maintenanceExpenses, dot: 'bg-sky-500', action: () => { setExpenseFilterCategory('mantenimiento'); setGastosTabFilter('operacionales'); } },
+                            { id: 'combustible', label: 'Combustible', amount: financialMetrics.combustibleExpenses, dot: 'bg-amber-500', action: () => { setExpenseFilterCategory('combustible'); setGastosTabFilter('operacionales'); } },
+                            { id: 'otros', label: 'Otros gastos', amount: financialMetrics.otherExpenses, dot: 'bg-slate-400', action: () => { setExpenseFilterCategory('otros'); setGastosTabFilter('operacionales'); } },
+                          ].filter((c) => (c.amount || 0) > 0);
 
-                        {/* Unified Expenses Table */}
+                          if (activeCategoryChips.length === 0) return null;
+                          return (
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              {activeCategoryChips.map((chip) => (
+                                <button
+                                  key={chip.id}
+                                  type="button"
+                                  onClick={chip.action}
+                                  className="finset-card bg-white hover:bg-[#FEF3C7]/40 border border-[#EAECEF] hover:border-[#FDE68A] rounded-2xl px-3.5 py-2.5 inline-flex items-center gap-2.5 transition-all cursor-pointer"
+                                  title={`Filtrar por ${chip.label}`}
+                                >
+                                  <span className={`w-2 h-2 rounded-full ${chip.dot}`} />
+                                  <span className="text-xs font-medium text-slate-600">{chip.label}:</span>
+                                  <span className="tabular-nums font-extrabold text-[#111827] text-xs">{formatCLP(chip.amount)}</span>
+                                </button>
+                              ))}
+                            </div>
+                          );
+                        })()}
+
+                        {/* Unified Table */}
                         <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl overflow-hidden">
                           <div className="flex items-center justify-between px-6 py-4 border-b border-[#EAECEF]">
-                            <h3 className="text-base font-bold text-[#111827]">Listado unificado de egresos</h3>
+                            <h3 className="text-base font-bold text-[#111827]">Listado de compras y gastos</h3>
                             <span className="px-3 py-1 rounded-full bg-[#F8FAFC] border border-[#EAECEF] text-xs text-slate-500 font-semibold tabular-nums">
                               {combinedGastosList.length} movimientos
                             </span>
@@ -12849,25 +12552,30 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                                 <tr>
                                   <th className="py-3.5 px-4">Tipo</th>
                                   <th className="py-3.5 px-4">N° documento</th>
-                                  <th className="py-3.5 px-4">Proveedor / emisor</th>
-                                  <th className="py-3.5 px-4">Emisión / venc.</th>
-                                  <th className="py-3.5 px-4">Monto neto</th>
-                                  <th className="py-3.5 px-4">IVA crédito</th>
-                                  <th className="py-3.5 px-4">Total bruto</th>
-                                  <th className="py-3.5 px-4 text-center">Estado</th>
+                                  <th className="py-3.5 px-4">Proveedor / detalle</th>
+                                  <th className="py-3.5 px-4">Fecha</th>
+                                  <th className="py-3.5 px-4">Sin IVA</th>
+                                  <th className="py-3.5 px-4">IVA a favor</th>
+                                  <th className="py-3.5 px-4">Total</th>
+                                  <th className="py-3.5 px-4 text-center">Estado / acciones</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-[#EAECEF]">
                                 {combinedGastosList.length === 0 ? (
                                   <tr>
                                     <td colSpan={8} className="py-10 px-6 text-center text-xs text-slate-500 font-medium">
-                                      No hay facturas ni gastos operacionales registrados en este período.
+                                      No hay facturas de stock ni gastos registrados en este período.
                                     </td>
                                   </tr>
                                 ) : (
                                   combinedGastosList.map((item, idx) => {
                                     const isPaid = isPurchaseInvoicePaid(item);
                                     const isOverdue = (item.status || '').toLowerCase() === 'vencida';
+                                    const fullExpense = item.type === 'gasto'
+                                      ? periodFilteredExpenses.find((e) => e.id === item.expenseId) || null
+                                      : null;
+                                    const itemIva = item.type === 'factura' ? (Number(item.iva) || 0) : getExpenseIvaCreditAmount(fullExpense || item);
+                                    const itemNeto = item.type === 'factura' ? (Number(item.neto) || 0) : getExpenseNetoAmount(fullExpense || item);
 
                                     return (
                                       <tr
@@ -12888,7 +12596,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                                       >
                                         <td className="py-3.5 px-4">
                                           <span className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${item.type === 'factura' ? 'bg-[#FEF3C7] text-[#D97706] border-[#FDE68A]/80' : 'bg-amber-50 text-amber-800 border-amber-200/70'}`}>
-                                            {item.type === 'factura' ? 'Factura stock' : 'Gasto operacional'}
+                                            {item.type === 'factura' ? 'Factura stock' : 'Gasto mes'}
                                           </span>
                                         </td>
                                         <td className="py-3.5 px-4 font-mono font-semibold text-slate-700">
@@ -12897,14 +12605,15 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                                               #{item.id}
                                               {item.type === 'factura' && (
                                                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#D97706] opacity-0 group-hover:opacity-100 transition-opacity font-sans font-semibold">
-                                                  Ver detalle
+                                                  Ver
                                                 </span>
                                               )}
                                             </span>
-                                          ) : '-'}
+                                          ) : '—'}
                                         </td>
-                                        <td className="py-3.5 px-4 font-semibold text-[#111827] max-w-[180px] sm:max-w-[220px]">
-                                          <span className="line-clamp-2 block leading-snug">{item.provider}</span>
+                                        <td className="py-3.5 px-4 font-semibold text-[#111827] max-w-[200px] sm:max-w-[240px]">
+                                          <span className="line-clamp-1 block leading-snug">{item.provider}</span>
+                                          <span className="text-[11px] text-slate-400 font-normal line-clamp-1 block">{item.description}</span>
                                         </td>
                                         <td className="py-3.5 px-4 text-slate-500 whitespace-nowrap tabular-nums text-xs">
                                           <div className="text-[#111827] font-medium">{formatCLPDate(item.date)}</div>
@@ -12912,8 +12621,14 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                                             <div className="text-[11px] text-slate-400">Vence: {formatCLPDate(item.dueDate || item.date)}</div>
                                           )}
                                         </td>
-                                        <td className="py-3.5 px-4 tabular-nums text-slate-700">{formatCLP(item.neto)}</td>
-                                        <td className="py-3.5 px-4 tabular-nums font-semibold text-emerald-700">+{formatCLP(item.iva)}</td>
+                                        <td className="py-3.5 px-4 tabular-nums text-slate-700">{formatCLP(itemNeto)}</td>
+                                        <td className="py-3.5 px-4 tabular-nums font-semibold">
+                                          {itemIva > 0 ? (
+                                            <span className="text-emerald-700">+{formatCLP(itemIva)}</span>
+                                          ) : (
+                                            <span className="text-slate-300 font-normal">—</span>
+                                          )}
+                                        </td>
                                         <td className="py-3.5 px-4 tabular-nums font-extrabold text-[#111827]">
                                           <div>{formatCLP(item.total)}</div>
                                           {item.shippingBruto > 0 && (
@@ -12923,23 +12638,51 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                                           )}
                                         </td>
                                         <td className="py-3.5 px-4 text-center">
-                                          <button
-                                            type="button"
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              if (item.type === 'factura') handleToggleInvoiceStatus(item.invoiceDbId || item.id);
-                                            }}
-                                            className={`px-3 py-1 rounded-full text-[11px] font-semibold capitalize border transition-all ${item.type === 'factura' ? 'cursor-pointer hover:opacity-80 active:scale-95' : 'cursor-default'
-                                              } ${isPaid
-                                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200/70'
-                                                : isOverdue
-                                                  ? 'bg-rose-50 text-rose-700 border-rose-200/70'
-                                                  : 'bg-amber-50 text-amber-700 border-amber-200/70'
-                                              }`}
-                                            title={item.type === 'factura' ? 'Clic para alternar estado Pagada / Pendiente' : undefined}
-                                          >
-                                            {isPaid ? (item.type === 'factura' ? 'pagada' : 'pagado') : (item.status || 'pendiente')}
-                                          </button>
+                                          <div className="inline-flex items-center justify-center gap-1.5">
+                                            <button
+                                              type="button"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                if (item.type === 'factura') handleToggleInvoiceStatus(item.invoiceDbId || item.id);
+                                              }}
+                                              className={`px-3 py-1 rounded-full text-[11px] font-semibold capitalize border transition-all ${item.type === 'factura' ? 'cursor-pointer hover:opacity-80 active:scale-95' : 'cursor-default'
+                                                } ${isPaid
+                                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200/70'
+                                                  : isOverdue
+                                                    ? 'bg-rose-50 text-rose-700 border-rose-200/70'
+                                                    : 'bg-amber-50 text-amber-700 border-amber-200/70'
+                                                }`}
+                                              title={item.type === 'factura' ? 'Clic para alternar estado Pagada / Pendiente' : undefined}
+                                            >
+                                              {isPaid ? (item.type === 'factura' ? 'pagada' : 'pagado') : (item.status || 'pendiente')}
+                                            </button>
+                                            {fullExpense && (
+                                              <>
+                                                <button
+                                                  type="button"
+                                                  onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    handleOpenEditExpense(fullExpense);
+                                                  }}
+                                                  className="w-7 h-7 rounded-full inline-flex items-center justify-center border border-[#EAECEF] bg-white hover:bg-[#FEF3C7] text-slate-400 hover:text-[#D97706] transition-colors cursor-pointer"
+                                                  title="Editar gasto"
+                                                >
+                                                  <Edit2 className="w-3 h-3" />
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    handleDeleteExpense(fullExpense.id);
+                                                  }}
+                                                  className="w-7 h-7 rounded-full inline-flex items-center justify-center border border-[#EAECEF] bg-white hover:bg-rose-50 text-slate-400 hover:text-rose-600 transition-colors cursor-pointer"
+                                                  title="Eliminar gasto"
+                                                >
+                                                  <Trash2 className="w-3 h-3" />
+                                                </button>
+                                              </>
+                                            )}
+                                          </div>
                                         </td>
                                       </tr>
                                     );
@@ -13202,11 +12945,11 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                 )}
 
                 {/* ========================================================================= */}
-                {/* PESTAÑA 3: INGRESOS (Tabla Consolidada de Ventas Web & Manuales)           */}
+                {/* PESTAÑA: VENTAS Y APORTES (Ventas del mes + Aportes de socios)            */}
                 {/* ========================================================================= */}
                 {financesSubTab === 'ingresos' && (
                   <div className="space-y-6">
-                    {/* Header (FinSet Bento UI) */}
+                    {/* Header minimalista */}
                     <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                       <div className="flex items-start sm:items-center gap-3.5">
                         <div className="w-11 h-11 rounded-2xl bg-[#FEF3C7] border border-[#FDE68A]/60 flex items-center justify-center text-[#D97706] shrink-0">
@@ -13214,10 +12957,10 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                         </div>
                         <div>
                           <h2 className="text-lg font-bold text-[#111827] tracking-tight">
-                            Consolidación de ingresos, ventas e inversiones
+                            Ventas del período y aportes de socios
                           </h2>
                           <p className="text-xs text-slate-500 mt-0.5">
-                            Registro integral de pedidos online, ventas manuales y aportes de capital de socios
+                            Detalle de ventas pagadas (Web, Manual y POS) y registro histórico del capital aportado
                           </p>
                         </div>
                       </div>
@@ -13229,7 +12972,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                           className="px-4 py-2.5 rounded-full bg-white hover:bg-[#F8FAFC] border border-[#EAECEF] text-[#111827] text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer shrink-0"
                         >
                           <Landmark className="w-4 h-4 text-[#D97706]" />
-                          <span>+ Registrar inversión socio</span>
+                          <span>+ Registrar aporte socio</span>
                         </button>
 
                         <button
@@ -13246,27 +12989,19 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                       </div>
                     </div>
 
-                    {/* Sub-tabs: Consolidado vs Inversiones de Socios vs Ventas */}
+                    {/* Sub-tabs limpias: Ventas del mes | Aportes de socios */}
                     <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3">
                       <div className="inline-flex items-center p-1 rounded-full bg-[#F8FAFC] border border-[#EAECEF] gap-1 flex-wrap">
                         <button
                           type="button"
-                          onClick={() => setIngresosViewMode('todos')}
-                          className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${ingresosViewMode === 'todos'
+                          onClick={() => setIngresosViewMode('ventas')}
+                          className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${ingresosViewMode !== 'inversiones'
                             ? 'bg-[#D97706] text-white shadow-xs'
                             : 'text-slate-600 hover:text-[#111827] hover:bg-white'
                             }`}
                         >
-                          <Layers className="w-3.5 h-3.5" />
-                          <span>Consolidado ({combinedIngresosList.length})</span>
-                          <span
-                            className={`text-[10px] px-2 py-0.5 rounded-full font-bold tabular-nums ${ingresosViewMode === 'todos'
-                              ? 'bg-white/20 text-white'
-                              : 'bg-white text-slate-700 border border-[#EAECEF]'
-                              }`}
-                          >
-                            {formatCLP(financialMetrics.totalCashInflows)}
-                          </span>
+                          <ShoppingBag className="w-3.5 h-3.5" />
+                          <span>Ventas del mes ({periodFilteredOrders.length})</span>
                         </button>
 
                         <button
@@ -13278,357 +13013,137 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                             }`}
                         >
                           <Landmark className="w-3.5 h-3.5" />
-                          <span>Inversiones de socios ({periodFilteredInvestments.length})</span>
-                          {investmentsSummary.totalAmount > 0 && (
-                            <span
-                              className={`text-[10px] px-2 py-0.5 rounded-full font-bold tabular-nums ${ingresosViewMode === 'inversiones'
-                                ? 'bg-white/20 text-white'
-                                : 'bg-[#FEF3C7] text-[#D97706]'
-                                }`}
-                            >
-                              {formatCLP(investmentsSummary.totalAmount)}
-                            </span>
-                          )}
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => setIngresosViewMode('ventas')}
-                          className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${ingresosViewMode === 'ventas'
-                            ? 'bg-[#D97706] text-white shadow-xs'
-                            : 'text-slate-600 hover:text-[#111827] hover:bg-white'
-                            }`}
-                        >
-                          <ShoppingBag className="w-3.5 h-3.5" />
-                          <span>Ventas y pedidos ({periodFilteredOrders.length})</span>
+                          <span>Aportes de socios ({allTimeInvestmentsSummary.count})</span>
                         </button>
                       </div>
 
                       <div className="text-xs text-slate-500 font-medium px-2">
-                        {ingresosViewMode === 'todos' && (
-                          <span>Ingreso total a caja: <strong className="text-emerald-700 font-bold tabular-nums">+{formatCLP(financialMetrics.totalCashInflows)}</strong></span>
-                        )}
-                        {ingresosViewMode === 'inversiones' && (
-                          <span>Total invertido en sociedad: <strong className="text-emerald-700 font-bold tabular-nums">+{formatCLP(investmentsSummary.totalAmount)}</strong></span>
-                        )}
-                        {ingresosViewMode === 'ventas' && (
-                          <span>Total venta bruta: <strong className="text-[#111827] font-bold tabular-nums">{formatCLP(financialMetrics.totalSales)}</strong></span>
+                        {ingresosViewMode === 'inversiones' ? (
+                          <span>Capital histórico total: <strong className="text-emerald-700 font-bold tabular-nums">{formatCLP(allTimeInvestmentsSummary.totalAmount)}</strong></span>
+                        ) : (
+                          <span>Líquido recibido (tras comisiones): <strong className="text-emerald-700 font-bold tabular-nums">{formatCLP(financialMetrics.totalNetSalesInBank)}</strong></span>
                         )}
                       </div>
                     </div>
 
-                    {/* VISTA 0: CONSOLIDADO DE TODOS LOS INGRESOS (Aportes de Capital + Ventas) */}
-                    {ingresosViewMode === 'todos' && (
-                      <div className="space-y-6">
-                        {/* Top 4 KPI Cards Consolidado */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                          <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 flex flex-col justify-between gap-3">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-sm font-semibold text-slate-600">Ingreso total a caja</span>
-                              <span className="px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#D97706] border border-[#FDE68A]/70 text-[11px] font-semibold">CLP</span>
-                            </div>
-                            <div className="flex items-baseline">
-                              <span className="text-2xl sm:text-[26px] font-extrabold text-[#111827] tracking-tight tabular-nums leading-none">
-                                {formatCLP(financialMetrics.totalCashInflows)}
-                              </span>
-                              <span className="finset-suffix text-sm font-semibold text-slate-300 ml-0.5">.00</span>
-                            </div>
-                            <span className="text-xs text-[#D97706] font-medium pt-2 border-t border-[#EAECEF]">
-                              {combinedIngresosList.length} movimientos de entrada
-                            </span>
-                          </div>
-
-                          <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 flex flex-col justify-between gap-3">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-sm font-semibold text-slate-600">Aportes de capital</span>
-                              <span className="w-8 h-8 rounded-2xl bg-[#FEF3C7] border border-[#FDE68A]/60 flex items-center justify-center text-[#D97706]">
-                                <Landmark className="w-4 h-4" />
-                              </span>
-                            </div>
-                            <div className="flex items-baseline">
-                              <span className="text-2xl sm:text-[26px] font-extrabold text-[#111827] tracking-tight tabular-nums leading-none">
-                                {formatCLP(financialMetrics.totalInvested)}
-                              </span>
-                              <span className="finset-suffix text-sm font-semibold text-slate-300 ml-0.5">.00</span>
-                            </div>
-                            <span className="text-xs text-slate-400 font-medium pt-2 border-t border-[#EAECEF]">
-                              {periodFilteredInvestments.length} aporte(s) a la sociedad
-                            </span>
-                          </div>
-
-                          <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 flex flex-col justify-between gap-3">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-sm font-semibold text-slate-600">Ventas comerciales (neto)</span>
-                              <span className="w-8 h-8 rounded-2xl bg-[#FEF3C7] border border-[#FDE68A]/60 flex items-center justify-center text-[#D97706]">
-                                <ShoppingBag className="w-4 h-4" />
-                              </span>
-                            </div>
-                            <div className="flex items-baseline">
-                              <span className="text-2xl sm:text-[26px] font-extrabold text-[#111827] tracking-tight tabular-nums leading-none">
-                                {formatCLP(financialMetrics.totalNetSalesInBank)}
-                              </span>
-                              <span className="finset-suffix text-sm font-semibold text-slate-300 ml-0.5">.00</span>
-                            </div>
-                            <span className="text-xs text-slate-400 font-medium pt-2 border-t border-[#EAECEF]">
-                              {financialMetrics.mpTotalCostWithIva > 0
-                                ? `Bruto: ${formatCLP(financialMetrics.totalSales)} · Com. -${formatCLP(financialMetrics.mpTotalCostWithIva)}`
-                                : `${periodFilteredOrders.length} pedidos pagados sin comisión`}
-                            </span>
-                          </div>
-
-                          <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 flex flex-col justify-between gap-3">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-sm font-semibold text-slate-600">IVA débito (ventas)</span>
-                              <span className="px-2.5 py-0.5 rounded-full bg-[#F8FAFC] border border-[#EAECEF] text-[11px] font-semibold text-slate-500">19%</span>
-                            </div>
-                            <div className="flex items-baseline">
-                              <span className="text-2xl sm:text-[26px] font-extrabold text-[#111827] tracking-tight tabular-nums leading-none">
-                                {formatCLP(financialMetrics.ivaDebito)}
-                              </span>
-                              <span className="finset-suffix text-sm font-semibold text-slate-300 ml-0.5">.00</span>
-                            </div>
-                            <span className="text-xs text-slate-400 font-medium pt-2 border-t border-[#EAECEF]">
-                              Exento para aportes de capital
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Tabla Consolidada de Todos los Ingresos */}
-                        <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl overflow-hidden">
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-6 py-4 border-b border-[#EAECEF]">
-                            <div>
-                              <div className="flex items-center gap-2.5">
-                                <h3 className="text-base font-bold text-[#111827]">Movimientos de ingreso y capital</h3>
-                                <span className="px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#D97706] border border-[#FDE68A]/70 text-[11px] font-semibold">
-                                  Consolidado
-                                </span>
-                              </div>
-                              <p className="text-xs text-slate-500 mt-0.5">
-                                Aportes de socios y ventas comerciales en orden cronológico
-                              </p>
-                            </div>
-                            <span className="px-3 py-1 rounded-full bg-[#F8FAFC] border border-[#EAECEF] text-xs text-slate-500 font-semibold tabular-nums">
-                              {combinedIngresosList.length} registros
-                            </span>
-                          </div>
-
-                          <div className="overflow-x-auto">
-                            <table className="w-full text-left text-xs">
-                              <thead className="text-slate-500 font-semibold text-[11px] bg-[#F8FAFC] border-b border-[#EAECEF]">
-                                <tr>
-                                  <th className="py-3.5 px-4">Tipo</th>
-                                  <th className="py-3.5 px-4">Referencia</th>
-                                  <th className="py-3.5 px-4">Titular / origen</th>
-                                  <th className="py-3.5 px-4">Fecha</th>
-                                  <th className="py-3.5 px-4">Medio de pago</th>
-                                  <th className="py-3.5 px-4 text-right">Total ingresado</th>
-                                  <th className="py-3.5 px-4 text-center">Estado</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-[#EAECEF]">
-                                {combinedIngresosList.length === 0 ? (
-                                  <tr>
-                                    <td colSpan="7" className="py-10 text-center text-slate-400">
-                                      No hay ingresos registrados en este período
-                                    </td>
-                                  </tr>
-                                ) : (
-                                  combinedIngresosList.map((item, idx) => {
-                                    const isInv = item.type === 'inversion';
-                                    return (
-                                      <tr key={item.id || idx} className="hover:bg-[#F8FAFC] transition-colors">
-                                        <td className="py-3.5 px-4">
-                                          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${item.badgeColor}`}>
-                                            {isInv ? <Landmark className="w-3 h-3" /> : <ShoppingBag className="w-3 h-3" />}
-                                            <span>{item.badge}</span>
-                                          </span>
-                                        </td>
-                                        <td className="py-3.5 px-4 font-mono font-semibold text-[#D97706]">
-                                          #{item.id}
-                                        </td>
-                                        <td className="py-3.5 px-4 font-semibold text-[#111827]">
-                                          {item.title}
-                                        </td>
-                                        <td className="py-3.5 px-4 tabular-nums text-slate-600 whitespace-nowrap">
-                                          {formatCLPDate(item.date)}
-                                        </td>
-                                        <td className="py-3.5 px-4 text-slate-600">
-                                          {item.paymentMethod}
-                                        </td>
-                                        <td className="py-3.5 px-4 font-extrabold text-emerald-700 tabular-nums text-sm text-right">
-                                          +{formatCLP(item.amount)}
-                                        </td>
-                                        <td className="py-3.5 px-4 text-center">
-                                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/70">
-                                            {item.status}
-                                          </span>
-                                        </td>
-                                      </tr>
-                                    );
-                                  })
-                                )}
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* VISTA 1: VENTAS Y PEDIDOS */}
-                    {ingresosViewMode === 'ventas' && (
+                    {/* VISTA 1: VENTAS DEL MES */}
+                    {ingresosViewMode !== 'inversiones' && (
                       <div className="space-y-6">
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                          {/* Card 1: Ventas del Período */}
+                          {/* Card 1: Total vendido */}
                           <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 flex flex-col justify-between gap-4">
                             <div>
                               <div className="flex items-center justify-between gap-2">
-                                <span className="text-sm font-semibold text-slate-600">Ventas del período</span>
+                                <span className="text-sm font-semibold text-slate-600">Total vendido</span>
                                 <span className="px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#D97706] border border-[#FDE68A]/70 text-[11px] font-semibold">
-                                  Facturación
+                                  Con IVA
                                 </span>
                               </div>
                               <div className="mt-3 flex items-baseline">
                                 <span className="text-2xl sm:text-[26px] font-extrabold text-[#111827] tracking-tight tabular-nums leading-none">
                                   {formatCLP(financialMetrics.totalSales)}
                                 </span>
-                                <span className="finset-suffix text-sm font-semibold text-slate-300 ml-0.5">.00</span>
                               </div>
                             </div>
                             <div className="text-[11px] text-slate-500 font-medium space-y-1 pt-3 border-t border-[#EAECEF]">
                               <div className="flex justify-between">
-                                <span>{periodFilteredOrders.length} pedido(s)</span>
-                                <span>Neto: <strong className="text-[#111827] tabular-nums">{formatCLP(financialMetrics.salesNeto)}</strong></span>
+                                <span>Sin IVA:</span>
+                                <strong className="text-[#111827] tabular-nums">{formatCLP(financialMetrics.salesNeto)}</strong>
+                              </div>
+                              <div className="text-[11px] text-slate-400 truncate">
+                                Web {formatCLP(financialMetrics.webSales)} · Manual {formatCLP(financialMetrics.manualSales)}
+                                {(financialMetrics.posSales || 0) > 0 ? ` · POS ${formatCLP(financialMetrics.posSales)}` : ''}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Card 2: Líquido recibido tras comisiones */}
+                          <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 flex flex-col justify-between gap-4">
+                            <div>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-sm font-semibold text-slate-600">Líquido recibido</span>
+                                <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/70 text-[11px] font-semibold">
+                                  En cuenta
+                                </span>
+                              </div>
+                              <div className="mt-3 flex items-baseline">
+                                <span className="text-2xl sm:text-[26px] font-extrabold text-emerald-700 tracking-tight tabular-nums leading-none">
+                                  {formatCLP(financialMetrics.totalNetSalesInBank)}
+                                </span>
+                              </div>
+                            </div>
+                            <div className="text-[11px] text-slate-500 font-medium space-y-1 pt-3 border-t border-[#EAECEF]">
+                              <div className="flex justify-between">
+                                <span>Comisiones MP/tarjeta:</span>
+                                <strong className="text-rose-600 tabular-nums">-{formatCLP(financialMetrics.mpTotalCostWithIva)}</strong>
                               </div>
                               <div className="text-[11px] text-slate-400">
-                                Web: {formatCLP(financialMetrics.webSales)} · Manual: {formatCLP(financialMetrics.manualSales)}
-                                {(financialMetrics.posSales || 0) > 0 ? ` · POS: ${formatCLP(financialMetrics.posSales)}` : ''}
+                                Plata real disponible después de comisiones
                               </div>
                             </div>
                           </div>
 
-                          {/* Card 2: IVA Débito Generado */}
+                          {/* Card 3: Cómo pagaron los clientes */}
                           <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 flex flex-col justify-between gap-4">
                             <div>
                               <div className="flex items-center justify-between gap-2">
-                                <span className="text-sm font-semibold text-slate-600">IVA débito generado</span>
-                                <span className="px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200/70 text-[11px] font-semibold">
-                                  19% F29
+                                <span className="text-sm font-semibold text-slate-600">Medios de pago</span>
+                                <span className="w-8 h-8 rounded-2xl bg-[#FEF3C7] border border-[#FDE68A]/60 flex items-center justify-center text-[#D97706]">
+                                  <CreditCard className="w-4 h-4" />
                                 </span>
                               </div>
-                              <div className="mt-3 flex items-baseline">
-                                <span className="text-2xl sm:text-[26px] font-extrabold text-rose-600 tracking-tight tabular-nums leading-none">
-                                  {formatCLP(financialMetrics.ivaDebito)}
-                                </span>
-                                <span className="finset-suffix text-sm font-semibold text-slate-300 ml-0.5">.00</span>
-                              </div>
-                            </div>
-                            <div className="text-[11px] text-slate-500 font-medium space-y-1 pt-3 border-t border-[#EAECEF]">
-                              <div className="text-slate-600">Cobrado a clientes en ventas</div>
-                              <div className="text-slate-400">A declarar ante el SII en F29</div>
-                            </div>
-                          </div>
-
-                          {/* Card 3: Liquidación oficial Alamiro Huerta (alineada con Resultado y Cierre) */}
-                          <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 flex flex-col justify-between gap-4">
-                            <div>
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-sm font-semibold text-slate-600">Alamiro Huerta</span>
-                                <span className="px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#D97706] border border-[#FDE68A]/70 text-[11px] font-semibold">
-                                  Cierre mes
-                                </span>
-                              </div>
-                              <div className="mt-3 flex items-baseline">
-                                <span className="text-2xl sm:text-[26px] font-extrabold tracking-tight tabular-nums leading-none text-[#111827]">
-                                  {formatCLP(monthlyStatement.partners.alamiro.totalTransfer)}
-                                </span>
-                                <span className="finset-suffix text-sm font-semibold text-slate-300 ml-0.5">.00</span>
-                              </div>
-                            </div>
-                            <div className="text-[11px] text-slate-500 font-medium space-y-1 pt-3 border-t border-[#EAECEF]">
-                              <div className="flex justify-between text-[#D97706]">
-                                <span>Despachos / bencina ({monthlyStatement.partners.alamiro.deliveryCount}):</span>
-                                <span className="font-semibold tabular-nums">
-                                  +{formatCLP(monthlyStatement.partners.alamiro.deliveryFeesPaid)}
-                                </span>
-                              </div>
-                              <div className="flex justify-between">
-                                <span>Ganancia delivery (50%):</span>
-                                <strong className="text-[#111827] tabular-nums">
-                                  +{formatCLP(monthlyStatement.partners.alamiro.deliveryProfitShare)}
-                                </strong>
-                              </div>
-                              {(monthlyStatement.partners.posOrdersCount > 0 ||
-                                monthlyStatement.partners.alamiro.posProfitShare > 0) && (
-                                <div className="flex justify-between text-indigo-700">
-                                  <span>
-                                    POS ({monthlyStatement.partners.alamiro.posHoursLabel} ·{' '}
-                                    {monthlyStatement.partners.alamiro.posSharePercent}%):
-                                  </span>
-                                  <strong className="tabular-nums">
-                                    +{formatCLP(monthlyStatement.partners.alamiro.posProfitShare)}
-                                  </strong>
+                              <div className="mt-3 space-y-1.5 text-xs">
+                                <div className="flex justify-between">
+                                  <span className="text-slate-500">Transferencia:</span>
+                                  <strong className="text-[#111827] tabular-nums">{formatCLP(financialMetrics.transferSales)}</strong>
                                 </div>
-                              )}
+                                <div className="flex justify-between">
+                                  <span className="text-slate-500">Tarjeta / Web MP:</span>
+                                  <strong className="text-[#111827] tabular-nums">{formatCLP(financialMetrics.mpSales)}</strong>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-slate-500">Efectivo:</span>
+                                  <strong className="text-[#111827] tabular-nums">{formatCLP(financialMetrics.cashSales)}</strong>
+                                </div>
+                              </div>
                             </div>
                           </div>
 
-                          {/* Card 4: Liquidación oficial Ignacio Alarcón (alineada con Resultado y Cierre) */}
+                          {/* Card 4: N° de ventas y ticket promedio + acceso al cierre */}
                           <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 flex flex-col justify-between gap-4">
                             <div>
                               <div className="flex items-center justify-between gap-2">
-                                <span className="text-sm font-semibold text-slate-600">Ignacio Alarcón</span>
-                                <span className="px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#D97706] border border-[#FDE68A]/70 text-[11px] font-semibold">
-                                  Cierre mes
+                                <span className="text-sm font-semibold text-slate-600">Ticket promedio</span>
+                                <span className="px-2.5 py-0.5 rounded-full bg-[#F8FAFC] text-slate-600 border border-[#EAECEF] text-[11px] font-semibold tabular-nums">
+                                  {periodFilteredOrders.length} ventas
                                 </span>
                               </div>
                               <div className="mt-3 flex items-baseline">
-                                <span className="text-2xl sm:text-[26px] font-extrabold tracking-tight tabular-nums leading-none text-[#111827]">
-                                  {formatCLP(monthlyStatement.partners.ignacio.totalTransfer)}
+                                <span className="text-2xl sm:text-[26px] font-extrabold text-[#111827] tracking-tight tabular-nums leading-none">
+                                  {formatCLP(
+                                    periodFilteredOrders.length > 0
+                                      ? Math.round(financialMetrics.totalSales / periodFilteredOrders.length)
+                                      : 0
+                                  )}
                                 </span>
-                                <span className="finset-suffix text-sm font-semibold text-slate-300 ml-0.5">.00</span>
                               </div>
                             </div>
                             <div className="text-[11px] text-slate-500 font-medium space-y-1 pt-3 border-t border-[#EAECEF]">
-                              <div className="flex justify-between text-[#D97706]">
-                                <span>Despachos / bencina ({monthlyStatement.partners.ignacio.deliveryCount}):</span>
-                                <span className="font-semibold tabular-nums">
-                                  +{formatCLP(monthlyStatement.partners.ignacio.deliveryFeesPaid)}
-                                </span>
-                              </div>
                               <div className="flex justify-between">
-                                <span>Ganancia delivery (50%):</span>
-                                <strong className="text-[#111827] tabular-nums">
-                                  +{formatCLP(monthlyStatement.partners.ignacio.deliveryProfitShare)}
-                                </strong>
+                                <span>IVA cobrado (19%):</span>
+                                <strong className="text-rose-600 tabular-nums">{formatCLP(financialMetrics.ivaDebito)}</strong>
                               </div>
-                              {(monthlyStatement.partners.posOrdersCount > 0 ||
-                                monthlyStatement.partners.ignacio.posProfitShare > 0) && (
-                                <div className="flex justify-between text-indigo-700">
-                                  <span>
-                                    POS ({monthlyStatement.partners.ignacio.posHoursLabel} ·{' '}
-                                    {monthlyStatement.partners.ignacio.posSharePercent}%):
-                                  </span>
-                                  <strong className="tabular-nums">
-                                    +{formatCLP(monthlyStatement.partners.ignacio.posProfitShare)}
-                                  </strong>
-                                </div>
-                              )}
+                              <div className="text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => setFinancesSubTab('resultado')}
+                                  className="text-[#D97706] hover:text-[#B45309] font-bold cursor-pointer"
+                                >
+                                  Ver reparto y cierre del mes →
+                                </button>
+                              </div>
                             </div>
                           </div>
-                        </div>
-
-                        {/* Barra de reconciliación oficial (IVA + 10% empresa + pozo socios) */}
-                        <div className="px-4 py-2.5 rounded-2xl bg-[#FAF8F4] border border-[#FDE68A]/70 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
-                          <span>
-                            Ganancia mes <strong className="text-[#111827] tabular-nums">{formatCLP(monthlyStatement.waterfall.profitBeforeIva)}</strong> − Reserva IVA <strong className="text-sky-700 tabular-nums">{formatCLP(monthlyStatement.waterfall.ivaReservedFromProfit)}</strong> − Fondo 10% <strong className="text-sky-700 tabular-nums">{formatCLP(monthlyStatement.waterfall.companyReserveAmount)}</strong> = Pozo socios <strong className="text-emerald-700 tabular-nums">{formatCLP(monthlyStatement.waterfall.partnerPool)}</strong>
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setFinancesSubTab('resultado')}
-                            className="text-[#D97706] hover:text-[#B45309] font-bold cursor-pointer whitespace-nowrap"
-                          >
-                            Ver cierre completo →
-                          </button>
                         </div>
 
                         {/* Ventas Table Card with Channel Filter */}
@@ -13725,9 +13240,9 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                                   <th className="py-3.5 px-4">Canal</th>
                                   <th className="py-3.5 px-4">Fecha y hora</th>
                                   <th className="py-3.5 px-4">Medio de pago</th>
-                                  <th className="py-3.5 px-4">Neto</th>
+                                  <th className="py-3.5 px-4">Sin IVA</th>
                                   <th className="py-3.5 px-4">IVA (19%)</th>
-                                  <th className="py-3.5 px-4">Total bruto</th>
+                                  <th className="py-3.5 px-4">Total pagado</th>
                                   <th className="py-3.5 px-4 text-center">Estado</th>
                                   <th className="py-3.5 px-4 text-center">Acción</th>
                                 </tr>
@@ -13830,139 +13345,93 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                       </div>
                     )}
 
-                    {/* VISTA 2: INVERSIONES DE SOCIOS */}
+                    {/* VISTA 2: APORTES DE SOCIOS */}
                     {ingresosViewMode === 'inversiones' && (
                       <div className="space-y-6">
-                        {/* 4 FinSet Bento KPI Cards para Inversiones */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                          {/* KPI 1: Total Capital Aportado */}
+                        {/* 3 Tarjetas limpias: Capital histórico, Aportes del período y Participación histórica */}
+                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                          {/* KPI 1: Capital histórico acumulado (todos los meses) */}
                           <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 flex flex-col justify-between gap-3">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-sm font-semibold text-slate-600">Capital aportado</span>
+                              <span className="text-sm font-semibold text-slate-600">Capital histórico acumulado</span>
                               <span className="w-8 h-8 rounded-2xl bg-[#FEF3C7] border border-[#FDE68A]/60 flex items-center justify-center text-[#D97706]">
                                 <Landmark className="w-4 h-4" />
                               </span>
                             </div>
-                            <div className="flex items-baseline">
-                              <span className="text-2xl sm:text-[26px] font-extrabold text-[#111827] tracking-tight tabular-nums leading-none">
-                                {formatCLP(investmentsSummary.totalAmount)}
-                              </span>
-                              <span className="finset-suffix text-sm font-semibold text-slate-300 ml-0.5">.00</span>
+                            <div className="text-2xl sm:text-[26px] font-extrabold text-[#111827] tracking-tight tabular-nums leading-none">
+                              {formatCLP(allTimeInvestmentsSummary.totalAmount)}
                             </div>
-                            <span className="text-xs text-[#D97706] font-medium pt-2 border-t border-[#EAECEF]">
-                              {investmentsSummary.count} aporte(s) registrados
-                            </span>
-                          </div>
-
-                          {/* KPI 2: Socios Inversionistas */}
-                          <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 flex flex-col justify-between gap-3">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-sm font-semibold text-slate-600">Socios aportantes</span>
-                              <span className="w-8 h-8 rounded-2xl bg-[#FEF3C7] border border-[#FDE68A]/60 flex items-center justify-center text-[#D97706]">
-                                <Users className="w-4 h-4" />
+                            <div className="text-xs text-slate-500 font-medium pt-2 border-t border-[#EAECEF] flex items-center justify-between gap-2">
+                              <span className="text-[#D97706] font-semibold">
+                                {allTimeInvestmentsSummary.count} {allTimeInvestmentsSummary.count === 1 ? 'aporte total' : 'aportes totales'}
                               </span>
-                            </div>
-                            <div className="flex items-baseline gap-1.5">
-                              <span className="text-2xl sm:text-[26px] font-extrabold text-[#111827] tracking-tight tabular-nums leading-none">
-                                {investmentsSummary.uniquePartnersCount}
-                              </span>
-                              <span className="text-sm font-semibold text-slate-400">
-                                {investmentsSummary.uniquePartnersCount === 1 ? 'socio' : 'socios'}
-                              </span>
-                            </div>
-                            <div className="text-xs text-slate-500 font-medium truncate pt-2 border-t border-[#EAECEF]">
-                              {investmentsSummary.partnersList.length > 0
-                                ? investmentsSummary.partnersList.map((p) => `${p.name} (${p.percent}%)`).join(' · ')
-                                : 'Sin socios registrados'}
+                              {allTimeInvestmentsSummary.lastInvestment && (
+                                <span className="text-slate-400 truncate">
+                                  Último: {formatCLPDate(allTimeInvestmentsSummary.lastInvestment.date)}
+                                </span>
+                              )}
                             </div>
                           </div>
 
-                          {/* KPI 3: Promedio por Inyección */}
+                          {/* KPI 2: Aportes de este período */}
                           <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 flex flex-col justify-between gap-3">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-sm font-semibold text-slate-600">Promedio por aporte</span>
-                              <span className="w-8 h-8 rounded-2xl bg-[#FEF3C7] border border-[#FDE68A]/60 flex items-center justify-center text-[#D97706]">
-                                <Wallet className="w-4 h-4" />
+                              <span className="text-sm font-semibold text-slate-600">
+                                {financesPeriodFilter === 'todos' ? 'Aportes visibles' : 'Aportes de este período'}
                               </span>
-                            </div>
-                            <div className="flex items-baseline">
-                              <span className="text-2xl sm:text-[26px] font-extrabold text-[#111827] tracking-tight tabular-nums leading-none">
-                                {formatCLP(investmentsSummary.count > 0 ? Math.round(investmentsSummary.totalAmount / investmentsSummary.count) : 0)}
-                              </span>
-                              <span className="finset-suffix text-sm font-semibold text-slate-300 ml-0.5">.00</span>
-                            </div>
-                            <span className="text-xs text-slate-400 font-medium pt-2 border-t border-[#EAECEF]">
-                              Inyección promedio de fondos
-                            </span>
-                          </div>
-
-                          {/* KPI 4: Último Aporte */}
-                          <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 flex flex-col justify-between gap-3">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-sm font-semibold text-slate-600">Último aporte</span>
-                              <span className="w-8 h-8 rounded-2xl bg-[#FEF3C7] border border-[#FDE68A]/60 flex items-center justify-center text-[#D97706]">
+                              <span className="w-8 h-8 rounded-2xl bg-emerald-50 border border-emerald-200/60 flex items-center justify-center text-emerald-700">
                                 <Calendar className="w-4 h-4" />
                               </span>
                             </div>
-                            <div className="flex items-baseline">
-                              <span className="text-2xl sm:text-[26px] font-extrabold text-[#111827] tracking-tight tabular-nums leading-none">
-                                {investmentsSummary.lastInvestment ? formatCLP(investmentsSummary.lastInvestment.amount) : '$0'}
-                              </span>
-                              <span className="finset-suffix text-sm font-semibold text-slate-300 ml-0.5">.00</span>
+                            <div className="text-2xl sm:text-[26px] font-extrabold text-emerald-700 tracking-tight tabular-nums leading-none">
+                              {formatCLP(investmentsSummary.totalAmount)}
                             </div>
-                            <span className="text-xs text-slate-500 font-medium truncate block pt-2 border-t border-[#EAECEF]">
-                              {investmentsSummary.lastInvestment
-                                ? `${investmentsSummary.lastInvestment.partnerName} (${formatCLPDate(investmentsSummary.lastInvestment.date)})`
-                                : 'Sin aportes registrados'}
-                            </span>
+                            <div className="text-xs text-slate-500 font-medium pt-2 border-t border-[#EAECEF] truncate">
+                              {investmentsSummary.count > 0
+                                ? `${investmentsSummary.count} ${investmentsSummary.count === 1 ? 'aporte registrado' : 'aportes registrados'} en ${financesPeriodFilter === 'todos' ? 'el histórico' : formatPeriodLabel(financesPeriodFilter)}`
+                                : `Sin aportes nuevos en ${financesPeriodFilter === 'todos' ? 'el histórico' : formatPeriodLabel(financesPeriodFilter)}`}
+                            </div>
+                          </div>
+
+                          {/* KPI 3: Participación histórica por socio */}
+                          <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 flex flex-col justify-between gap-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-sm font-semibold text-slate-600">Participación histórica por socio</span>
+                              <span className="w-8 h-8 rounded-2xl bg-[#F8FAFC] border border-[#EAECEF] flex items-center justify-center text-slate-600">
+                                <Users className="w-4 h-4" />
+                              </span>
+                            </div>
+                            {allTimeInvestmentsSummary.partnersList.length > 0 ? (
+                              <div className="space-y-2">
+                                {allTimeInvestmentsSummary.partnersList.map((partner, pIdx) => (
+                                  <div key={pIdx} className="flex items-center justify-between gap-2 text-xs">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <span className="w-6 h-6 rounded-full bg-[#D97706] text-white font-bold text-[10px] flex items-center justify-center shrink-0">
+                                        {partner.name.slice(0, 1).toUpperCase()}
+                                      </span>
+                                      <span className="font-semibold text-[#111827] truncate">{partner.name}</span>
+                                    </div>
+                                    <div className="flex items-center gap-2 shrink-0">
+                                      <span className="font-bold text-emerald-700 tabular-nums">{formatCLP(partner.total)}</span>
+                                      <span className="px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#D97706] border border-[#FDE68A]/70 text-[10px] font-bold tabular-nums">
+                                        {partner.percent}%
+                                      </span>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <div className="text-xs text-slate-400 font-medium py-2">
+                                Aún no hay aportes registrados por socios.
+                              </div>
+                            )}
+                            <div className="text-[11px] text-slate-400 font-medium pt-2 border-t border-[#EAECEF]">
+                              Acumulado total desde el inicio de la sociedad
+                            </div>
                           </div>
                         </div>
 
-                        {/* Desglose por Socio en tarjetas horizontales si hay más de 0 socios */}
-                        {investmentsSummary.partnersList.length > 0 && (
-                          <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 sm:p-6 space-y-4">
-                            <div className="flex items-center justify-between">
-                              <h3 className="text-sm font-bold text-[#111827]">
-                                Participación y fondos por socio
-                              </h3>
-                              <span className="px-3 py-1 rounded-full bg-[#F8FAFC] border border-[#EAECEF] text-xs font-semibold text-slate-600 tabular-nums">
-                                Base total: {formatCLP(investmentsSummary.totalAmount)}
-                              </span>
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5">
-                              {investmentsSummary.partnersList.map((partner, pIdx) => (
-                                <div
-                                  key={pIdx}
-                                  className="p-4 rounded-2xl bg-[#F8FAFC] border border-[#EAECEF] space-y-2.5"
-                                >
-                                  <div className="flex items-center justify-between">
-                                    <div className="flex items-center gap-2.5">
-                                      <div className="w-8 h-8 rounded-full bg-[#D97706] text-white font-bold text-xs flex items-center justify-center">
-                                        {partner.name.slice(0, 1).toUpperCase()}
-                                      </div>
-                                      <div>
-                                        <div className="text-xs font-bold text-[#111827] leading-tight">{partner.name}</div>
-                                        {partner.rut && (
-                                          <div className="text-[11px] text-slate-400 font-mono">{partner.rut}</div>
-                                        )}
-                                      </div>
-                                    </div>
-                                    <span className="px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#D97706] border border-[#FDE68A]/70 text-[11px] font-bold tabular-nums">
-                                      {partner.percent}%
-                                    </span>
-                                  </div>
-                                  <div className="flex items-baseline justify-between pt-2 border-t border-[#EAECEF]">
-                                    <span className="text-[11px] text-slate-500 font-medium">{partner.count} aporte(s)</span>
-                                    <span className="text-sm font-extrabold text-emerald-700 tabular-nums">{formatCLP(partner.total)}</span>
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Tabla de Inversiones */}
+                        {/* Tabla de Aportes */}
                         <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl overflow-hidden">
                           {/* Header con Buscador & Botón */}
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-5 sm:px-6 border-b border-[#EAECEF]">
@@ -13992,7 +13461,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                               className="px-4 py-2.5 rounded-full bg-[#D97706] hover:bg-[#B45309] text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-all cursor-pointer shrink-0"
                             >
                               <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                              <span>+ Nuevo aporte</span>
+                              <span>Nuevo aporte</span>
                             </button>
                           </div>
 
@@ -14013,7 +13482,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
 
                             if (filteredInvs.length === 0) {
                               return (
-                                <div className="py-14 px-6 text-center space-y-3">
+                                <div className="py-12 px-6 text-center space-y-3">
                                   <div className="w-12 h-12 rounded-2xl bg-[#FEF3C7] border border-[#FDE68A]/70 text-[#D97706] flex items-center justify-center mx-auto">
                                     <Landmark className="w-5 h-5" />
                                   </div>
@@ -14021,22 +13490,35 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                                     <h4 className="text-sm font-bold text-[#111827]">
                                       {investmentsSearchQuery
                                         ? 'No se encontraron aportes con esa búsqueda'
-                                        : 'No hay inversiones de socios en este período'}
+                                        : 'No hay aportes registrados en este período'}
                                     </h4>
                                     <p className="text-xs text-slate-500 max-w-sm mx-auto">
                                       {investmentsSearchQuery
                                         ? 'Intenta con otro término de búsqueda o limpia el filtro.'
-                                        : 'Registra los aportes de capital, fecha y monto que cada socio ha aportado a la sociedad.'}
+                                        : allTimeInvestmentsSummary.count > 0 && financesPeriodFilter !== 'todos'
+                                          ? 'El capital histórico de los socios sigue visible arriba. Puedes cambiar a "Histórico" para ver todos los aportes anteriores.'
+                                          : 'Registra aquí cada aporte de capital que hagan los socios a la cuenta de la empresa.'}
                                     </p>
                                   </div>
-                                  <button
-                                    type="button"
-                                    onClick={() => setIsAddInvestmentModalOpen(true)}
-                                    className="px-5 py-2.5 rounded-full bg-[#D97706] hover:bg-[#B45309] text-white text-xs font-semibold inline-flex items-center gap-2 shadow-xs transition-all cursor-pointer"
-                                  >
-                                    <Landmark className="w-4 h-4" />
-                                    <span>+ Registrar primer aporte de socio</span>
-                                  </button>
+                                  <div className="flex items-center justify-center gap-2 flex-wrap">
+                                    {!investmentsSearchQuery && allTimeInvestmentsSummary.count > 0 && financesPeriodFilter !== 'todos' && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setFinancesPeriodFilter('todos')}
+                                        className="px-4 py-2.5 rounded-full bg-[#F8FAFC] hover:bg-[#FEF3C7] border border-[#EAECEF] text-[#111827] hover:text-[#D97706] text-xs font-semibold transition-all cursor-pointer"
+                                      >
+                                        Ver aportes históricos ({allTimeInvestmentsSummary.count})
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => setIsAddInvestmentModalOpen(true)}
+                                      className="px-5 py-2.5 rounded-full bg-[#D97706] hover:bg-[#B45309] text-white text-xs font-semibold inline-flex items-center gap-2 shadow-xs transition-all cursor-pointer"
+                                    >
+                                      <Plus className="w-4 h-4" />
+                                      <span>Registrar aporte</span>
+                                    </button>
+                                  </div>
                                 </div>
                               );
                             }
@@ -14131,13 +13613,13 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                 )}
 
                 {/* ========================================================================= */}
-                {/* PESTAÑA 4: F29 (Cálculo por Fecha & Mes del Balance de IVA ante SII)       */}
+                {/* PESTAÑA 5: IVA (F29)                                                      */}
                 {/* ========================================================================= */}
                 {financesSubTab === 'f29' && (
                   <div className="space-y-6">
-                    {/* Header con Selector de Período (FinSet Bento UI) */}
+                    {/* Header limpio (usa el selector de período único de arriba) */}
                     <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-5 sm:p-6">
-                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                         <div className="flex items-start sm:items-center gap-3.5">
                           <div className="w-11 h-11 rounded-2xl bg-[#FEF3C7] border border-[#FDE68A]/60 text-[#D97706] flex items-center justify-center shrink-0">
                             <Calculator className="w-5 h-5" />
@@ -14145,7 +13627,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                           <div>
                             <div className="flex flex-wrap items-center gap-2.5">
                               <h2 className="text-lg font-bold text-[#111827] tracking-tight">
-                                Conciliación tributaria Formulario 29 (SII Chile)
+                                IVA mensual · Formulario 29 (SII)
                               </h2>
                               <span
                                 className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${f29FilteredData.ivaStatus === 'remanente'
@@ -14153,62 +13635,50 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                                   : 'bg-rose-50 text-rose-700 border-rose-200/70'
                                   }`}
                               >
-                                {f29FilteredData.ivaStatus === 'remanente' ? 'Remanente a favor' : 'A pagar'}
+                                {f29FilteredData.ivaStatus === 'remanente' ? 'Saldo a favor ($0 a pagar)' : 'IVA a pagar'}
                               </span>
                             </div>
                             <p className="text-xs text-slate-500 mt-0.5">
-                              Criterio devengado SII (ventas emitidas del mes) con arrastre automático de remanente de IVA crédito
+                              Resumen de IVA cobrado en ventas menos IVA a favor de facturas y saldo del mes anterior.
                             </p>
                           </div>
                         </div>
 
-                        {/* Selector de Mes y Período */}
-                        <div className="flex items-center gap-2 flex-wrap self-start lg:self-auto">
-                          <div className="inline-flex items-center p-1 rounded-full bg-[#F8FAFC] border border-[#EAECEF]">
-                            <button
-                              type="button"
-                              onClick={handlePrevPeriodMonth}
-                              className="w-8 h-8 rounded-full text-slate-600 hover:text-[#111827] hover:bg-white transition-all cursor-pointer active:scale-95 flex items-center justify-center"
-                              title="Ir al mes anterior"
-                            >
-                              <ChevronLeft className="w-4 h-4" />
-                            </button>
-                            <div className="px-3.5 py-1 flex items-center gap-2 select-none min-w-[140px] justify-center">
-                              <span className="text-xs font-bold text-[#111827] tracking-tight capitalize">
-                                {financesPeriodFilter === 'todos' ? 'Todo el histórico' : formatPeriodLabel(financesPeriodFilter)}
-                              </span>
-                              {financesPeriodFilter === currentYM && (
-                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#D97706] border border-[#FDE68A]/70">
-                                  Actual
-                                </span>
-                              )}
-                            </div>
-                            <button
-                              type="button"
-                              onClick={handleNextPeriodMonth}
-                              disabled={financesPeriodFilter === 'todos' || financesPeriodFilter >= currentYM}
-                              className={`w-8 h-8 rounded-full transition-all flex items-center justify-center ${financesPeriodFilter === 'todos' || financesPeriodFilter >= currentYM
-                                ? 'opacity-30 cursor-not-allowed text-slate-400'
-                                : 'text-slate-600 hover:text-[#111827] hover:bg-white cursor-pointer active:scale-95'
-                                }`}
-                              title={
-                                financesPeriodFilter === 'todos'
-                                  ? 'Selecciona un mes específico'
-                                  : financesPeriodFilter >= currentYM
-                                    ? 'No es posible avanzar a meses futuros'
-                                    : 'Ir al mes siguiente'
-                              }
-                            >
-                              <ChevronRight className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </div>
+                        <span className="px-3 py-1.5 rounded-full bg-[#F8FAFC] border border-[#EAECEF] text-xs font-semibold text-slate-600 self-start sm:self-auto shrink-0">
+                          RUT: {COMPANY_INFO.rut}
+                        </span>
                       </div>
                     </div>
 
-                    {/* 3 FinSet Pure-White Hero Cards */}
+                    {/* Aviso en modo Histórico */}
+                    {financesPeriodFilter === 'todos' && (
+                      <div className="finset-card bg-[#FFFBEB] border border-[#FDE68A] rounded-3xl p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="flex items-start sm:items-center gap-3">
+                          <span className="w-9 h-9 rounded-2xl bg-[#FEF3C7] border border-[#FDE68A] text-[#D97706] flex items-center justify-center shrink-0">
+                            <Calendar className="w-4 h-4" />
+                          </span>
+                          <div>
+                            <p className="text-xs sm:text-sm font-bold text-[#78350F]">
+                              El F29 se declara mes a mes en el SII
+                            </p>
+                            <p className="text-xs text-[#92400E] mt-0.5">
+                              Estás viendo el acumulado histórico. Selecciona un mes específico para revisar el monto exacto a declarar el día 20.
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setFinancesPeriodFilter(currentYM)}
+                          className="px-4 py-2 rounded-full bg-[#D97706] hover:bg-[#B45309] text-white text-xs font-semibold transition-all cursor-pointer shrink-0 self-start sm:self-auto"
+                        >
+                          Ver F29 del mes actual
+                        </button>
+                      </div>
+                    )}
+
+                    {/* 3 Tarjetas principales del F29 */}
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                      {/* Box 1: IVA Débito (Línea 20) */}
+                      {/* Box 1: IVA cobrado en ventas */}
                       <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-6 space-y-4">
                         <div className="flex items-start justify-between gap-2 border-b border-[#EAECEF] pb-3.5">
                           <div className="flex items-center gap-2.5">
@@ -14216,20 +13686,17 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                               <ShoppingBag className="w-4 h-4" />
                             </span>
                             <div>
-                              <h3 className="text-sm font-bold text-[#111827]">1. Débito fiscal (IVA ventas)</h3>
-                              <span className="text-[11px] text-slate-400 font-medium">Línea 20 del Formulario 29</span>
+                              <h3 className="text-sm font-bold text-[#111827]">1. IVA cobrado en ventas</h3>
+                              <span className="text-[11px] text-slate-400 font-medium">19% incluido en tus ventas</span>
                             </div>
                           </div>
-                          <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200/70 shrink-0">
-                            Devengado SII
+                          <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200/70 shrink-0">
+                            [503]
                           </span>
                         </div>
 
-                        <div className="flex items-baseline">
-                          <span className="text-2xl sm:text-3xl font-extrabold text-[#111827] tabular-nums tracking-tight">
-                            {formatCLP(f29FilteredData.ivaDebito)}
-                          </span>
-                          <span className="finset-suffix text-sm font-semibold text-slate-300 ml-0.5">.00</span>
+                        <div className="text-2xl sm:text-3xl font-extrabold text-[#111827] tabular-nums tracking-tight">
+                          {formatCLP(f29FilteredData.ivaDebito)}
                         </div>
 
                         <div className="space-y-2 p-4 rounded-2xl bg-[#F8FAFC] border border-[#EAECEF] text-xs">
@@ -14248,19 +13715,24 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                             </div>
                           )}
                           {f29FilteredData.unpaidOrdersCount > 0 && (
-                            <div className="flex justify-between text-amber-700">
-                              <span>Por cobrar ({f29FilteredData.unpaidOrdersCount} ped.):</span>
-                              <span className="tabular-nums font-semibold">{formatCLP(f29FilteredData.unpaidIvaDebito)} IVA</span>
+                            <div className="pt-1.5 border-t border-amber-200/60 space-y-1">
+                              <div className="flex justify-between text-amber-700">
+                                <span>Pendientes de cobro ({f29FilteredData.unpaidOrdersCount} ped.):</span>
+                                <span className="tabular-nums font-semibold">{formatCLP(f29FilteredData.unpaidIvaDebito)}</span>
+                              </div>
+                              <p className="text-[10px] text-amber-700/80 leading-snug">
+                                El SII exige incluir toda venta emitida en el mes aunque aún no se haya cobrado.
+                              </p>
                             </div>
                           )}
                           <div className="pt-2 border-t border-[#EAECEF] flex justify-between font-semibold">
-                            <span className="text-slate-600">Ventas netas totales:</span>
+                            <span className="text-slate-600">Ventas sin IVA:</span>
                             <span className="tabular-nums text-[#111827]">{formatCLP(f29FilteredData.salesNeto)}</span>
                           </div>
                         </div>
                       </div>
 
-                      {/* Box 2: IVA Crédito (Líneas 23, 24 y Remanente 27) */}
+                      {/* Box 2: IVA a favor (compras y mes anterior) */}
                       <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-6 space-y-4">
                         <div className="flex items-start justify-between gap-2 border-b border-[#EAECEF] pb-3.5">
                           <div className="flex items-center gap-2.5">
@@ -14268,47 +13740,44 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                               <Receipt className="w-4 h-4" />
                             </span>
                             <div>
-                              <h3 className="text-sm font-bold text-[#111827]">2. Crédito fiscal (IVA compras)</h3>
-                              <span className="text-[11px] text-slate-400 font-medium">Líneas 23, 24 y 27 del F29</span>
+                              <h3 className="text-sm font-bold text-[#111827]">2. IVA a favor (compras y mes anterior)</h3>
+                              <span className="text-[11px] text-slate-400 font-medium">Descuenta tu IVA a pagar</span>
                             </div>
                           </div>
                           <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/70 shrink-0">
-                            Recuperable
+                            A favor
                           </span>
                         </div>
 
-                        <div className="flex items-baseline">
-                          <span className="text-2xl sm:text-3xl font-extrabold text-emerald-700 tabular-nums tracking-tight">
-                            +{formatCLP(f29FilteredData.totalIvaCredito)}
-                          </span>
-                          <span className="finset-suffix text-sm font-semibold text-slate-300 ml-0.5">.00</span>
+                        <div className="text-2xl sm:text-3xl font-extrabold text-emerald-700 tabular-nums tracking-tight">
+                          +{formatCLP(f29FilteredData.totalIvaCredito)}
                         </div>
 
                         <div className="space-y-2 p-4 rounded-2xl bg-[#F8FAFC] border border-[#EAECEF] text-xs">
                           <div className="flex justify-between">
-                            <span className="text-slate-500">Facturas stock (+ flete):</span>
+                            <span className="text-slate-500">Facturas de stock (+ flete):</span>
                             <span className="tabular-nums font-semibold text-emerald-700">+{formatCLP(f29FilteredData.invoicesIvaCredito)}</span>
                           </div>
                           <div className="flex justify-between">
-                            <span className="text-slate-500">Facturas gastos operacionales:</span>
+                            <span className="text-slate-500">Facturas de gastos:</span>
                             <span className="tabular-nums font-semibold text-emerald-700">+{formatCLP(f29FilteredData.expensesIvaCredito)}</span>
                           </div>
                           {f29FilteredData.remanenteAnterior > 0 && (
                             <div className="flex justify-between text-[#D97706]">
-                              <span>Remanente mes anterior:</span>
+                              <span>Saldo a favor del mes anterior:</span>
                               <span className="tabular-nums font-bold">+{formatCLP(f29FilteredData.remanenteAnterior)}</span>
                             </div>
                           )}
                           <div className="pt-2 border-t border-[#EAECEF] flex justify-between font-semibold">
-                            <span className="text-slate-600">Documentos del período:</span>
+                            <span className="text-slate-600">Facturas del período:</span>
                             <span className="tabular-nums text-[#111827]">
-                              {f29FilteredData.purchaseInvoicesCount} stock + {f29FilteredData.expenseInvoicesCount} gastos
+                              {f29FilteredData.purchaseInvoicesCount} stock · {f29FilteredData.expenseInvoicesCount} gastos
                             </span>
                           </div>
                         </div>
                       </div>
 
-                      {/* Box 3: Resultado de Liquidación F29 */}
+                      {/* Box 3: Resultado F29 del mes */}
                       <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-6 space-y-4">
                         <div className="flex items-start justify-between gap-2 border-b border-[#EAECEF] pb-3.5">
                           <div className="flex items-center gap-2.5">
@@ -14316,8 +13785,12 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                               <Calculator className="w-4 h-4" />
                             </span>
                             <div>
-                              <h3 className="text-sm font-bold text-[#111827]">3. Resultado del período</h3>
-                              <span className="text-[11px] text-slate-400 font-medium">Línea 36 / 77 del Formulario 29</span>
+                              <h3 className="text-sm font-bold text-[#111827]">3. Resultado F29 del mes</h3>
+                              <span className="text-[11px] text-slate-400 font-medium">
+                                {f29FilteredData.ivaStatus === 'remanente'
+                                  ? 'Se guarda para el próximo mes'
+                                  : 'A declarar y pagar el día 20'}
+                              </span>
                             </div>
                           </div>
                           <span
@@ -14326,45 +13799,42 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                               : 'bg-rose-50 text-rose-700 border-rose-200/70'
                               }`}
                           >
-                            {f29FilteredData.ivaStatus === 'remanente' ? 'Remanente' : 'A pagar'}
+                            {f29FilteredData.ivaStatus === 'remanente' ? 'A favor' : 'A pagar'}
                           </span>
                         </div>
 
-                        <div className="flex items-baseline">
-                          <span className={`text-2xl sm:text-3xl font-extrabold tabular-nums tracking-tight ${f29FilteredData.ivaStatus === 'remanente' ? 'text-[#D97706]' : 'text-rose-600'}`}>
-                            {formatCLP(Math.abs(f29FilteredData.ivaBalance))}
-                          </span>
-                          <span className="finset-suffix text-sm font-semibold text-slate-300 ml-0.5">.00</span>
+                        <div className={`text-2xl sm:text-3xl font-extrabold tabular-nums tracking-tight ${f29FilteredData.ivaStatus === 'remanente' ? 'text-[#D97706]' : 'text-rose-600'}`}>
+                          {formatCLP(Math.abs(f29FilteredData.ivaBalance))}
                         </div>
 
                         <div className="space-y-2 p-4 rounded-2xl bg-[#F8FAFC] border border-[#EAECEF] text-xs">
                           <div className="flex justify-between">
-                            <span className="text-slate-500">Estado de liquidación:</span>
+                            <span className="text-slate-500">Estado:</span>
                             <span className="font-semibold text-[#111827]">
-                              {f29FilteredData.ivaStatus === 'remanente' ? 'Saldo a favor' : 'Pago ante SII'}
+                              {f29FilteredData.ivaStatus === 'remanente' ? 'Saldo a favor ($0 a pagar)' : 'Pago al SII'}
                             </span>
                           </div>
                           <div className="flex justify-between">
-                            <span className="text-slate-500">Cobertura del IVA:</span>
-                            <span className="tabular-nums font-semibold text-[#D97706]">{f29FilteredData.ivaCoveredPercent}% cubierto</span>
+                            <span className="text-slate-500">IVA cubierto con facturas:</span>
+                            <span className="tabular-nums font-semibold text-[#D97706]">{f29FilteredData.ivaCoveredPercent}%</span>
                           </div>
                           <div className="pt-2 border-t border-[#EAECEF] flex justify-between font-semibold">
-                            <span className="text-slate-600">Vencimiento legal (DTE):</span>
+                            <span className="text-slate-600">Fecha límite declaración:</span>
                             <span className="text-[#78350F]">Día 20 del mes siguiente</span>
                           </div>
                         </div>
                       </div>
                     </div>
 
-                    {/* Tabla Simulada de Líneas F29 (Estructura Oficial del SII) */}
+                    {/* Tabla Resumen para Declarar en sii.cl */}
                     <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl overflow-hidden">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-6 py-4 border-b border-[#EAECEF]">
                         <div>
-                          <h3 className="text-base font-bold text-[#111827]">Desglose oficial Formulario 29 · Declaración mensual SII</h3>
-                          <p className="text-xs text-slate-500 mt-0.5">Período calculado: {f29FilteredData.periodLabel}</p>
+                          <h3 className="text-base font-bold text-[#111827]">Resumen para declarar en sii.cl (F29)</h3>
+                          <p className="text-xs text-slate-500 mt-0.5">Período: {f29FilteredData.periodLabel}</p>
                         </div>
                         <span className="px-3 py-1 rounded-full bg-[#F8FAFC] border border-[#EAECEF] text-xs font-semibold text-slate-600 self-start sm:self-auto">
-                          RUT: {COMPANY_INFO.rut} ({COMPANY_INFO.displayName})
+                          {COMPANY_INFO.displayName} · {COMPANY_INFO.rut}
                         </span>
                       </div>
 
@@ -14372,19 +13842,17 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                         <table className="w-full text-left text-xs">
                           <thead className="text-slate-500 font-semibold text-[11px] bg-[#F8FAFC] border-b border-[#EAECEF]">
                             <tr>
-                              <th className="py-3.5 px-4">Línea F29</th>
                               <th className="py-3.5 px-4">Código SII</th>
-                              <th className="py-3.5 px-4">Concepto oficial</th>
-                              <th className="py-3.5 px-4">Base imponible neta</th>
+                              <th className="py-3.5 px-4">Concepto</th>
+                              <th className="py-3.5 px-4">Monto sin IVA</th>
                               <th className="py-3.5 px-4">Tasa</th>
-                              <th className="py-3.5 px-4 text-right">Monto determinado</th>
+                              <th className="py-3.5 px-4 text-right">IVA</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#EAECEF]">
                             <tr className="hover:bg-[#F8FAFC] transition-colors">
-                              <td className="py-3.5 px-4 font-semibold text-[#111827]">Línea 20</td>
-                              <td className="py-3.5 px-4 font-mono text-slate-500">[503]</td>
-                              <td className="py-3.5 px-4 text-slate-700">Ventas con boleta y factura electrónica (débito fiscal)</td>
+                              <td className="py-3.5 px-4 font-mono text-slate-500 whitespace-nowrap">[503]</td>
+                              <td className="py-3.5 px-4 text-slate-700 font-medium">Ventas del mes (boletas y facturas emitidas)</td>
                               <td className="py-3.5 px-4 tabular-nums text-slate-700">{formatCLP(f29FilteredData.salesNeto)}</td>
                               <td className="py-3.5 px-4 font-semibold text-slate-600">19%</td>
                               <td className="py-3.5 px-4 tabular-nums font-bold text-rose-600 text-right">
@@ -14392,9 +13860,8 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                               </td>
                             </tr>
                             <tr className="hover:bg-[#F8FAFC] transition-colors">
-                              <td className="py-3.5 px-4 font-semibold text-[#111827]">Línea 23</td>
-                              <td className="py-3.5 px-4 font-mono text-slate-500">[518]</td>
-                              <td className="py-3.5 px-4 text-slate-700">Facturas recibidas por mercadería, stock y fletes (crédito fiscal)</td>
+                              <td className="py-3.5 px-4 font-mono text-slate-500 whitespace-nowrap">[518]</td>
+                              <td className="py-3.5 px-4 text-slate-700 font-medium">Facturas de compra de stock y fletes</td>
                               <td className="py-3.5 px-4 tabular-nums text-slate-700">{formatCLP(f29FilteredData.invoicesNeto)}</td>
                               <td className="py-3.5 px-4 font-semibold text-slate-600">19%</td>
                               <td className="py-3.5 px-4 tabular-nums font-bold text-emerald-700 text-right">
@@ -14402,9 +13869,8 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                               </td>
                             </tr>
                             <tr className="hover:bg-[#F8FAFC] transition-colors">
-                              <td className="py-3.5 px-4 font-semibold text-[#111827]">Línea 24</td>
-                              <td className="py-3.5 px-4 font-mono text-slate-500">[520]</td>
-                              <td className="py-3.5 px-4 text-slate-700">Facturas recibidas por gastos de operación y servicios</td>
+                              <td className="py-3.5 px-4 font-mono text-slate-500 whitespace-nowrap">[520]</td>
+                              <td className="py-3.5 px-4 text-slate-700 font-medium">Facturas de gastos y servicios</td>
                               <td className="py-3.5 px-4 tabular-nums text-slate-700">
                                 {formatCLP(f29FilteredData.expensesNetoWithFactura)}
                               </td>
@@ -14415,76 +13881,30 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                             </tr>
                             {financesPeriodFilter !== 'todos' && (
                               <tr className="hover:bg-[#F8FAFC] transition-colors">
-                                <td className="py-3.5 px-4 font-semibold text-[#111827]">Línea 27</td>
-                                <td className="py-3.5 px-4 font-mono text-slate-500">[504]</td>
-                                <td className="py-3.5 px-4 text-slate-700">Remanente de crédito fiscal del mes anterior</td>
-                                <td className="py-3.5 px-4 font-mono text-slate-400">-</td>
-                                <td className="py-3.5 px-4 text-slate-400">-</td>
+                                <td className="py-3.5 px-4 font-mono text-slate-500 whitespace-nowrap">[504]</td>
+                                <td className="py-3.5 px-4 text-slate-700 font-medium">Saldo de IVA a favor del mes anterior</td>
+                                <td className="py-3.5 px-4 font-mono text-slate-400">—</td>
+                                <td className="py-3.5 px-4 text-slate-400">—</td>
                                 <td className="py-3.5 px-4 tabular-nums font-bold text-[#D97706] text-right">
                                   -{formatCLP(f29FilteredData.remanenteAnterior)}
                                 </td>
                               </tr>
                             )}
                             <tr className="bg-[#F8FAFC] font-bold text-sm">
-                              <td className="py-4 px-4 text-[#111827]">Línea 77</td>
-                              <td className="py-4 px-4 font-mono text-slate-500">[89]</td>
+                              <td className="py-4 px-4 font-mono text-slate-500 whitespace-nowrap">[89]</td>
                               <td className="py-4 px-4 text-[#111827]">
                                 {f29FilteredData.ivaStatus === 'remanente'
-                                  ? 'Remanente de crédito fiscal a favor (a imputar el próximo período)'
-                                  : 'Total impuesto determinado a pagar ante Tesorería'}
+                                  ? 'Saldo de IVA a favor para el próximo mes'
+                                  : 'Total IVA a pagar en el SII'}
                               </td>
-                              <td className="py-4 px-4 font-mono text-slate-400">-</td>
-                              <td className="py-4 px-4 text-slate-400">-</td>
+                              <td className="py-4 px-4 font-mono text-slate-400">—</td>
+                              <td className="py-4 px-4 text-slate-400">—</td>
                               <td className={`py-4 px-4 tabular-nums font-extrabold text-right ${f29FilteredData.ivaStatus === 'remanente' ? 'text-[#D97706]' : 'text-rose-600'}`}>
                                 {formatCLP(Math.abs(f29FilteredData.ivaBalance))}
                               </td>
                             </tr>
                           </tbody>
                         </table>
-                      </div>
-                    </div>
-
-                    {/* Tips de Optimización Tributaria (Pure White FinSet Card) */}
-                    <div className="finset-card bg-white border border-[#EAECEF] rounded-3xl p-6 space-y-4">
-                      <div className="flex items-center gap-2.5">
-                        <span className="w-8 h-8 rounded-2xl bg-[#FEF3C7] border border-[#FDE68A]/60 text-[#D97706] flex items-center justify-center">
-                          <CheckCircle2 className="w-4 h-4" />
-                        </span>
-                        <h3 className="text-base font-bold text-[#111827]">
-                          Recomendaciones prácticas para optimizar el pago de IVA
-                        </h3>
-                      </div>
-
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-                        <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-[#EAECEF] space-y-1.5">
-                          <div className="font-bold text-[#111827] flex items-center gap-2">
-                            <span className="w-2 h-2 rounded-full bg-[#D97706]" />
-                            <span>Exige factura en todo insumo</span>
-                          </div>
-                          <p className="text-slate-500 leading-relaxed">
-                            Al comprar bolsas kraft, cintas de embalaje y fletes, solicita siempre factura con el RUT {COMPANY_INFO.rut} de {COMPANY_INFO.displayName} para recuperar el 19%.
-                          </p>
-                        </div>
-
-                        <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-[#EAECEF] space-y-1.5">
-                          <div className="font-bold text-[#111827] flex items-center gap-2">
-                            <span className="w-2 h-2 rounded-full bg-[#F5BA13]" />
-                            <span>Trámites de notaría y legal</span>
-                          </div>
-                          <p className="text-slate-500 leading-relaxed">
-                            Los trámites notariales con boleta simple o de honorarios son gasto contable para renta, pero no descuentan IVA en el F29 mensual.
-                          </p>
-                        </div>
-
-                        <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-[#EAECEF] space-y-1.5">
-                          <div className="font-bold text-[#111827] flex items-center gap-2">
-                            <span className="w-2 h-2 rounded-full bg-[#78350F]" />
-                            <span>Combustible con factura empresas</span>
-                          </div>
-                          <p className="text-slate-500 leading-relaxed">
-                            Si inscribes los vehículos con factura en Copec o Shell Empresas, puedes descontar el IVA del combustible de repartos de tu F29.
-                          </p>
-                        </div>
                       </div>
                     </div>
                   </div>

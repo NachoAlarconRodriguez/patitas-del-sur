@@ -6,6 +6,11 @@ import {
   computeAccumulatedCompanyReserve,
   buildWhatsAppClosingSummary,
 } from '../src/utils/monthlyStatementUtils.js';
+import {
+  getExpenseIvaCreditAmount,
+  getExpenseNetoAmount,
+  calculateF29WithCarryover,
+} from '../src/views/admin/adminUtils.js';
 
 test('Caso exacto del usuario ($1.000.000 ventas, $100.000 IVA, 10% crecimiento, Opción A)', () => {
   const orders = [
@@ -221,4 +226,70 @@ test('computePaidClosingsOutflow y computeAccumulatedCompanyReserve filtran corr
   assert.equal(computePaidClosingsOutflow(closings), 180000);
   // El fondo acumulado cuenta ambos cierres guardados
   assert.equal(computeAccumulatedCompanyReserve(closings), 48000);
+});
+
+test('getExpenseIvaCreditAmount y getExpenseNetoAmount calculan IVA crédito y monto sin IVA al peso', () => {
+  // 1. Factura con IVA explícito guardado en el documento
+  const facturaExplicita = { documentType: 'factura', amount: 119000, iva: 19005 };
+  assert.equal(getExpenseIvaCreditAmount(facturaExplicita), 19005);
+  assert.equal(getExpenseNetoAmount(facturaExplicita), 99995);
+
+  // 2. Factura sin IVA explícito -> deriva 19% exacto (total - round(total / 1.19))
+  const facturaDerivada = { documentType: 'factura', amount: 50000 };
+  const expectedNeto = Math.round(50000 / 1.19);
+  assert.equal(getExpenseIvaCreditAmount(facturaDerivada), 50000 - expectedNeto);
+  assert.equal(getExpenseNetoAmount(facturaDerivada), expectedNeto);
+
+  // 3. Boleta simple -> sin derecho a crédito fiscal (IVA = 0, neto = total)
+  const boleta = { documentType: 'boleta', amount: 35000, iva: 5588 };
+  assert.equal(getExpenseIvaCreditAmount(boleta), 0);
+  assert.equal(getExpenseNetoAmount(boleta), 35000);
+});
+
+test('calculateF29WithCarryover coincide al peso con helpers de gastos, desglose POS y arrastre de remanente', () => {
+  const orders = [
+    { id: 'W1', channel: 'web', total: 119000, date: '2026-11-05', status: 'entregado', paymentStatus: 'pagado' },
+    { id: 'M1', channel: 'manual', total: 59500, date: '2026-11-10', status: 'entregado', paymentStatus: 'pagado' },
+    { id: 'P1', channel: 'pos', total: 238000, date: '2026-11-12', status: 'entregado', paymentStatus: 'pagado' },
+  ];
+  const invoices = [
+    // Mes anterior (octubre) con fuerte IVA crédito para generar remanente
+    { id: 'INV-OCT', date: '2026-10-15', total: 238000, iva: 38000, netTotal: 200000 },
+    // Noviembre
+    { id: 'INV-NOV', date: '2026-11-02', total: 119000, iva: 19000, netTotal: 100000 },
+  ];
+  const expenses = [
+    { id: 'EXP-1', date: '2026-11-03', documentType: 'factura', amount: 119000, iva: 19005 },
+    { id: 'EXP-2', date: '2026-11-04', documentType: 'factura', amount: 50000 },
+    { id: 'EXP-3', date: '2026-11-06', documentType: 'boleta', amount: 25000 },
+  ];
+
+  const f29Nov = calculateF29WithCarryover({
+    orders,
+    invoices,
+    expenses,
+    targetPeriod: '2026-11',
+  });
+
+  // Paridad exacta con helpers de gastos
+  const expectedExpensesIva = expenses.reduce((sum, e) => sum + getExpenseIvaCreditAmount(e), 0);
+  const expectedExpensesNetoWithFactura = expenses.reduce(
+    (sum, e) => sum + (getExpenseIvaCreditAmount(e) > 0 ? getExpenseNetoAmount(e) : 0),
+    0,
+  );
+  assert.equal(f29Nov.expensesIvaCredito, expectedExpensesIva);
+  assert.equal(f29Nov.expensesNetoWithFactura, expectedExpensesNetoWithFactura);
+  assert.equal(f29Nov.expenseInvoicesCount, 2);
+
+  // Desglose por canal incluyendo POS
+  assert.equal(f29Nov.webIvaDebito, 19000);
+  assert.equal(f29Nov.manualIvaDebito, 9500);
+  assert.equal(f29Nov.posIvaDebito, 38000);
+  assert.equal(f29Nov.ivaDebito, 66500);
+
+  // Arrastre automático del remanente de octubre ($38.000)
+  assert.equal(f29Nov.remanenteAnterior, 38000);
+  assert.equal(f29Nov.totalIvaCredito, 19000 + expectedExpensesIva + 38000);
+  assert.equal(f29Nov.ivaBalance, f29Nov.ivaDebito - f29Nov.totalIvaCredito);
+  assert.equal(f29Nov.ivaStatus, 'remanente');
 });
