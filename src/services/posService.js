@@ -16,6 +16,7 @@ import {
   getYearMonthFromDate,
 } from '../views/admin/adminUtils.js';
 import { createAdminNotification } from './adminNotificationsService.js';
+import { triggerAdminNewOrderPush } from './pushNotificationsService.js';
 
 /**
  * Servicio completo del Terminal POS (Punto de Venta Físico)
@@ -927,6 +928,15 @@ export async function completePosSale({
       channel: 'pos',
     },
   }).catch(() => {});
+
+  if (saleOrderId) {
+    triggerAdminNewOrderPush(saleOrderId, 'new_pos_sale', {
+      actorName: partner.shortName || partner.name,
+      excludeAdminEmail: partner.email || sellerPartner?.email || null,
+      excludeUserId: sellerPartner?.auth_user_id || sellerPartner?.userId || null,
+      excludeCurrentDevice: true,
+    });
+  }
 
   return {
     success: true,

@@ -126,7 +126,7 @@ self.addEventListener('push', (event) => {
     data = { body: event.data ? event.data.text() : 'Nuevo pedido recibido en Patitas del Sur' };
   }
 
-  const title = data.title || '🐾 Nuevo pedido web en Patitas del Sur';
+  const title = data.title || '🐾 Nuevo pedido en Patitas del Sur';
   const options = {
     body: data.body || 'Ingresa al panel de administración para revisar el reparto.',
     icon: data.icon || '/pwa-icon-192.png',

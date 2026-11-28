@@ -159,12 +159,15 @@ export async function subscribeAdminToWebPush(user) {
         ? 'Android PWA'
         : 'Escritorio Admin';
 
+    const resolvedUserId = user?.auth_user_id || user?.adminUserId || user?.id || null;
+    const resolvedEmail = String(user?.email || user?.adminEmail || '').trim().toLowerCase() || null;
+
     const { error } = await supabase
       .from('admin_push_subscriptions')
       .upsert(
         {
-          user_id: user?.auth_user_id || null,
-          admin_email: user?.email || null,
+          user_id: resolvedUserId,
+          admin_email: resolvedEmail,
           endpoint,
           p256dh,
           auth,
@@ -187,7 +190,7 @@ export async function subscribeAdminToWebPush(user) {
 
     return {
       success: true,
-      message: '🔔 Notificaciones activadas: recibirás avisos de pedidos web incluso con la app cerrada.',
+      message: '🔔 Notificaciones activadas: recibirás avisos de pedidos web, manuales y POS incluso con la app cerrada.',
     };
   } catch (err) {
     console.error('Error suscribiendo a Web Push:', err);
@@ -196,6 +199,56 @@ export async function subscribeAdminToWebPush(user) {
       reason: 'subscribe_error',
       message: 'No se pudo activar la suscripción Push en este dispositivo.',
     };
+  }
+}
+
+/**
+ * Obtiene el endpoint Web Push del dispositivo actual (si está suscrito)
+ */
+export async function getCurrentPushEndpoint() {
+  if (!isWebPushSupported()) return null;
+  try {
+    const registration = await navigator.serviceWorker.ready;
+    const subscription = await registration.pushManager.getSubscription();
+    return subscription?.endpoint || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Sincroniza silenciosamente el propietario (user_id y admin_email) de la suscripción Push
+ * del dispositivo actual en Supabase para corregir suscripciones antiguas sin dueño asignado.
+ */
+export async function syncCurrentPushSubscriptionOwner(user) {
+  if (!isWebPushSupported()) return { updated: false };
+  const resolvedUserId = user?.auth_user_id || user?.adminUserId || user?.id || null;
+  const resolvedEmail = String(user?.email || user?.adminEmail || '').trim().toLowerCase() || null;
+  if (!resolvedUserId && !resolvedEmail) return { updated: false };
+
+  try {
+    const endpoint = await getCurrentPushEndpoint();
+    if (!endpoint) return { updated: false };
+
+    const updatePayload = {
+      active: true,
+      updated_at: new Date().toISOString(),
+      ...(resolvedUserId ? { user_id: resolvedUserId } : {}),
+      ...(resolvedEmail ? { admin_email: resolvedEmail } : {}),
+    };
+
+    const { error } = await supabase
+      .from('admin_push_subscriptions')
+      .update(updatePayload)
+      .eq('endpoint', endpoint);
+
+    if (error) {
+      console.warn('No se pudo sincronizar propietario de suscripción Push:', error.message);
+      return { updated: false };
+    }
+    return { updated: true };
+  } catch {
+    return { updated: false };
   }
 }
 
@@ -225,17 +278,32 @@ export async function unsubscribeAdminFromWebPush() {
 }
 
 /**
- * Dispara el endpoint serverless de Push para avisar a los admins de un nuevo pedido web (best-effort)
+ * Dispara el endpoint serverless de Push para avisar a los admins (best-effort).
+ * Soporta exclusión del socio/dispositivo emisor para pedidos manuales y ventas POS.
  */
-export function triggerAdminNewOrderPush(orderId, event = 'new_web_order') {
+export async function triggerAdminNewOrderPush(orderId, event = 'new_web_order', options = {}) {
   if (!orderId || typeof fetch !== 'function') return;
-  fetch('/api/admin-push-notify', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ orderId, event }),
-  }).catch(() => {
-    // Best-effort: nunca bloquear el checkout del cliente
-  });
+  try {
+    let excludeEndpoint = options.excludeEndpoint || null;
+    if (!excludeEndpoint && options.excludeCurrentDevice) {
+      excludeEndpoint = await getCurrentPushEndpoint();
+    }
+
+    await fetch('/api/admin-push-notify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        orderId,
+        event,
+        ...(options.actorName ? { actorName: options.actorName } : {}),
+        ...(options.excludeAdminEmail ? { excludeAdminEmail: options.excludeAdminEmail } : {}),
+        ...(options.excludeUserId ? { excludeUserId: options.excludeUserId } : {}),
+        ...(excludeEndpoint ? { excludeEndpoint } : {}),
+      }),
+    });
+  } catch {
+    // Best-effort: nunca bloquear el flujo del pedido
+  }
 }
 
 /**

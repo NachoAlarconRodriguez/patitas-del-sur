@@ -124,6 +124,8 @@ import {
   getAdminPushStatus,
   subscribeAdminToWebPush,
   unsubscribeAdminFromWebPush,
+  syncCurrentPushSubscriptionOwner,
+  triggerAdminNewOrderPush,
   playNewOrderAlertFeedback,
 } from '../services/pushNotificationsService.js';
 import AdminNotificationCenter from './admin/components/AdminNotificationCenter.jsx';
@@ -805,7 +807,33 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
         (payload) => {
           const newRow = payload?.new;
           syncOrdersData();
-          if (!newRow || newRow.channel === 'manual' || newRow.channel === 'pos') return;
+          if (!newRow) return;
+
+          const rowChannel = String(newRow.channel || 'web').toLowerCase();
+          if (rowChannel === 'manual' || rowChannel === 'pos') {
+            const creatorEmail = String(newRow.sold_by_email || '').trim().toLowerCase();
+            const myEmail = String(currentAdminEmail || '').trim().toLowerCase();
+            const creatorName = String(newRow.sold_by_name || '').trim();
+            const myName = String(currentAdminName || '').trim().toLowerCase();
+            const notesLower = String(newRow.notes || '').toLowerCase();
+            const myFirstName = myName.split(/\s+/)[0] || '';
+
+            const isCreatedByMe =
+              (creatorEmail && myEmail && creatorEmail === myEmail) ||
+              (creatorName && myName && creatorName.toLowerCase() === myName) ||
+              (!creatorEmail && !creatorName && myFirstName && (notesLower.includes(`repartidor: ${myFirstName}`) || notesLower.includes(`vendedor: ${myFirstName}`)));
+
+            if (isCreatedByMe) return;
+
+            const actorShort = creatorName ? creatorName.split(/\s+/)[0] : 'tu socio';
+            playNewOrderAlertFeedback();
+            showToast(
+              rowChannel === 'pos'
+                ? `🧾 Nueva venta POS ${newRow.id} · ${newRow.customer_name || 'Cliente de Paso'} (${formatCLP(Number(newRow.total) || 0)}) · Por ${actorShort}`
+                : `📝 Nuevo pedido manual ${newRow.id} · ${newRow.customer_name || 'Cliente'} (${formatCLP(Number(newRow.total) || 0)}) · Por ${actorShort}`
+            );
+            return;
+          }
 
           const isMpOrder =
             Boolean(newRow.mercadopago_preference_id) ||
@@ -893,7 +921,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [isAdminAuthenticated, syncOrdersData, showToast]);
+  }, [isAdminAuthenticated, syncOrdersData, showToast, currentAdminEmail, currentAdminName]);
 
   // 2c. Estado de Notificaciones Push (en segundo plano / app cerrada) y Toggle 1-tap
   useEffect(() => {
@@ -902,16 +930,22 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
     getAdminPushStatus()
       .then((status) => {
         if (mounted) setPushStatus(status);
+        if (status?.subscribed) {
+          syncCurrentPushSubscriptionOwner({
+            auth_user_id: user?.auth_user_id || null,
+            email: currentAdminEmail,
+          }).catch(() => {});
+        }
       })
       .catch(() => {});
     return () => {
       mounted = false;
     };
-  }, [isAdminAuthenticated]);
+  }, [isAdminAuthenticated, user?.auth_user_id, currentAdminEmail]);
 
   const handleToggleAdminPush = useCallback(async () => {
     if (isTogglingPush) return;
-    if (pushStatus.requiresIosInstall) {
+    if (pushStatus.requiresIosInstall || pushStatus.requiresInstallOnIos) {
       showToast(
         'En iPhone, instala la app con Compartir → "Agregar a inicio" para activar notificaciones.',
         'info'
@@ -925,28 +959,30 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
         const fresh = await getAdminPushStatus();
         setPushStatus(fresh);
         if (res.success) {
-          showToast('Notificaciones push desactivadas en este dispositivo');
+          showToast(res.message || 'Notificaciones push desactivadas en este dispositivo');
         } else {
-          showToast(res.error || 'No se pudieron desactivar las notificaciones.', 'error');
+          showToast(res.message || res.error || 'No se pudieron desactivar las notificaciones.', 'error');
         }
       } else {
         const res = await subscribeAdminToWebPush({
+          auth_user_id: user?.auth_user_id || null,
+          email: currentAdminEmail,
           adminUserId: user?.auth_user_id || user?.id || null,
-          adminEmail: user?.email || adminEmail || null,
+          adminEmail: currentAdminEmail,
           adminName: currentAdminName,
         });
         const fresh = await getAdminPushStatus();
         setPushStatus(fresh);
         if (res.success) {
-          showToast('🔔 Alertas activadas: recibirás avisos incluso con la app cerrada');
+          showToast(res.message || '🔔 Alertas activadas: recibirás avisos incluso con la app cerrada');
         } else {
-          showToast(res.error || 'No se pudieron activar las notificaciones push.', 'error');
+          showToast(res.message || res.error || 'No se pudieron activar las notificaciones push.', 'error');
         }
       }
     } finally {
       setIsTogglingPush(false);
     }
-  }, [isTogglingPush, pushStatus, user, adminEmail, currentAdminName, showToast]);
+  }, [isTogglingPush, pushStatus, user, currentAdminEmail, currentAdminName, showToast]);
 
   // 2d. Deep-link al tocar una notificación Push (query ?tab=pedidos&order=... o mensaje del Service Worker)
   useEffect(() => {
@@ -4002,6 +4038,8 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
           deliveryType: resolvedDeliveryType,
           notes: orderNotes,
           invoiceNumber: invoiceNum,
+          soldByEmail: currentAdminEmail,
+          soldByName: currentAdminName,
           created_at: orderIso,
           delivery_date: orderDateStr,
           delivery_day_text: dateFormatted,
@@ -4017,7 +4055,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
         return;
       }
 
-      const persistedId = dbResult.id || newId;
+      const persistedId = dbResult.order?.id || dbResult.id || newId;
       const newOrder = {
         id: persistedId,
         channel: 'manual',
@@ -4051,6 +4089,8 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
         deliverySlot: resolvedDeliverySlot,
         deliveryType: resolvedDeliveryType,
         deliveryZone: `Entrega ${resolvedManualCity}`,
+        soldByEmail: currentAdminEmail,
+        soldByName: currentAdminName,
         deliveredByName: currentAdminName,
         notes: orderNotes,
       };
@@ -4077,6 +4117,12 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
       );
 
       setIsAddOrderModalOpen(false);
+      triggerAdminNewOrderPush(persistedId, 'new_manual_order', {
+        actorName: currentAdminName,
+        excludeAdminEmail: currentAdminEmail,
+        excludeUserId: user?.auth_user_id || null,
+        excludeCurrentDevice: true,
+      });
       createAdminNotification({
         category: 'order',
         severity: 'info',

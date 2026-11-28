@@ -32,8 +32,109 @@ function formatCLPServer(val) {
   return '$' + Math.round(Number(val) || 0).toLocaleString('es-CL');
 }
 
+function normalizeEmail(val) {
+  return String(val || '').trim().toLowerCase();
+}
+
+function getShortActorName(actorName) {
+  const clean = String(actorName || '').trim();
+  if (!clean) return '';
+  return clean.split(/\s+/)[0];
+}
+
 /**
- * Envía una notificación Web Push a todos los dispositivos de administradores suscritos.
+ * Filtra las suscripciones activas excluyendo los dispositivos del socio emisor
+ * (por endpoint exacto, user_id o admin_email). Suscripciones antiguas sin email/user_id
+ * se mantienen activas salvo que coincidan con excludeEndpoint.
+ */
+export function filterPushSubscriptions(
+  subscriptions = [],
+  { excludeAdminEmail = null, excludeUserId = null, excludeEndpoint = null } = {}
+) {
+  const cleanExcludeEmail = normalizeEmail(excludeAdminEmail);
+  const cleanExcludeUserId = String(excludeUserId || '').trim();
+  const cleanExcludeEndpoint = String(excludeEndpoint || '').trim();
+
+  return (Array.isArray(subscriptions) ? subscriptions : []).filter((sub) => {
+    if (!sub?.endpoint) return false;
+    if (cleanExcludeEndpoint && String(sub.endpoint).trim() === cleanExcludeEndpoint) {
+      return false;
+    }
+    if (cleanExcludeUserId && sub.user_id && String(sub.user_id).trim() === cleanExcludeUserId) {
+      return false;
+    }
+    if (cleanExcludeEmail && sub.admin_email && normalizeEmail(sub.admin_email) === cleanExcludeEmail) {
+      return false;
+    }
+    return true;
+  });
+}
+
+/**
+ * Construye el payload JSON de la notificación Push según el tipo de evento
+ * ('new_web_order' | 'new_manual_order' | 'new_pos_sale' | 'payment_approved').
+ */
+export function buildOrderPushPayload({
+  orderId,
+  customerName,
+  total,
+  city,
+  deliverySlot,
+  event = 'new_web_order',
+  paymentMethod,
+  actorName,
+} = {}) {
+  const isUrgent = /urgente|domingo/i.test(String(deliverySlot || ''));
+  const cleanId = orderId || 'Nuevo';
+  const cleanCustomer =
+    customerName || (event === 'new_pos_sale' ? 'Cliente de Paso (POS)' : 'Cliente Web');
+  const cleanCity = city || 'Frutillar';
+  const formattedTotal = formatCLPServer(total);
+  const actorShort = getShortActorName(actorName);
+
+  let title = isUrgent
+    ? `⚡ Pedido Urgente Web ${cleanId}`
+    : `🐾 Nuevo Pedido Web ${cleanId}`;
+  let body = `${cleanCustomer} · ${formattedTotal} · ${cleanCity}`;
+
+  if (event === 'payment_approved') {
+    title = isUrgent
+      ? `⚡✅ Pago Urgente Aprobado ${cleanId}`
+      : `✅ Pago Web Aprobado ${cleanId}`;
+    body = deliverySlot
+      ? `${cleanCustomer} pagó ${formattedTotal} · ${cleanCity} (${deliverySlot})`
+      : `${cleanCustomer} pagó ${formattedTotal} (${paymentMethod || 'Mercado Pago'}) · ${cleanCity}`;
+  } else if (event === 'new_manual_order') {
+    title = isUrgent
+      ? `⚡📝 Pedido Manual Urgente ${cleanId}`
+      : `📝 Nuevo Pedido Manual ${cleanId}`;
+    const slotPart = deliverySlot ? ` (${deliverySlot})` : '';
+    const actorPart = actorShort ? ` · Por ${actorShort}` : '';
+    body = `${cleanCustomer} · ${formattedTotal} · ${cleanCity}${slotPart}${actorPart}`;
+  } else if (event === 'new_pos_sale') {
+    title = `🧾 Nueva Venta POS ${cleanId}`;
+    const methodPart = paymentMethod ? ` (${paymentMethod})` : '';
+    const actorPart = actorShort ? ` · Por ${actorShort}` : '';
+    body = `${cleanCustomer} · ${formattedTotal}${methodPart}${actorPart}`;
+  } else if (deliverySlot) {
+    body = `${cleanCustomer} · ${formattedTotal} · ${cleanCity} (${deliverySlot})`;
+  }
+
+  return {
+    title,
+    body,
+    tag: `patitas-order-${cleanId}-${event}`,
+    renotify: event !== 'payment_approved',
+    orderId: cleanId,
+    url: `/admin?tab=pedidos&order=${encodeURIComponent(cleanId)}`,
+    icon: '/pwa-icon-192.png',
+    badge: '/pwa-icon-192.png',
+    requireInteraction: isUrgent,
+  };
+}
+
+/**
+ * Envía una notificación Web Push a los dispositivos de administradores suscritos.
  * Puede invocarse tanto desde el endpoint HTTP /api/admin-push-notify como directamente desde
  * otros endpoints serverless (ej. /api/mercadopago-webhook).
  */
@@ -45,6 +146,10 @@ export async function sendAdminOrderPushNotification({
   deliverySlot,
   event = 'new_web_order',
   paymentMethod,
+  actorName,
+  excludeAdminEmail,
+  excludeUserId,
+  excludeEndpoint,
 } = {}) {
   const { publicKey, privateKey, subject } = getVapidConfig();
 
@@ -61,7 +166,7 @@ export async function sendAdminOrderPushNotification({
 
   const { data: subscriptions, error: subErr } = await supabase
     .from('admin_push_subscriptions')
-    .select('id, endpoint, p256dh, auth')
+    .select('id, user_id, admin_email, endpoint, p256dh, auth')
     .eq('active', true);
 
   if (subErr) {
@@ -73,45 +178,38 @@ export async function sendAdminOrderPushNotification({
     return { sent: 0, totalSubscriptions: 0 };
   }
 
-  const isUrgent = /urgente|domingo/i.test(String(deliverySlot || ''));
-  const cleanId = orderId || 'Nuevo';
-  const cleanCustomer = customerName || 'Cliente Web';
-  const cleanCity = city || 'Frutillar';
-  const formattedTotal = formatCLPServer(total);
+  const targetSubscriptions = filterPushSubscriptions(subscriptions, {
+    excludeAdminEmail,
+    excludeUserId,
+    excludeEndpoint,
+  });
 
-  let title = isUrgent
-    ? `⚡ Pedido Urgente Web ${cleanId}`
-    : `🐾 Nuevo Pedido Web ${cleanId}`;
-  let body = `${cleanCustomer} · ${formattedTotal} · ${cleanCity}`;
-
-  if (event === 'payment_approved') {
-    title = isUrgent
-      ? `⚡✅ Pago Urgente Aprobado ${cleanId}`
-      : `✅ Pago Web Aprobado ${cleanId}`;
-    body = deliverySlot
-      ? `${cleanCustomer} pagó ${formattedTotal} · ${cleanCity} (${deliverySlot})`
-      : `${cleanCustomer} pagó ${formattedTotal} (${paymentMethod || 'Mercado Pago'}) · ${cleanCity}`;
-  } else if (deliverySlot) {
-    body = `${cleanCustomer} · ${formattedTotal} · ${cleanCity} (${deliverySlot})`;
+  if (targetSubscriptions.length === 0) {
+    return {
+      sent: 0,
+      totalSubscriptions: subscriptions.length,
+      excludedCount: subscriptions.length,
+    };
   }
 
-  const payload = JSON.stringify({
-    title,
-    body,
-    tag: `patitas-order-${cleanId}-${event}`,
-    renotify: event !== 'payment_approved',
-    orderId: cleanId,
-    url: `/admin?tab=pedidos&order=${encodeURIComponent(cleanId)}`,
-    icon: '/pwa-icon-192.png',
-    badge: '/pwa-icon-192.png',
-    requireInteraction: isUrgent,
+  const isUrgent = /urgente|domingo/i.test(String(deliverySlot || ''));
+  const payloadObj = buildOrderPushPayload({
+    orderId,
+    customerName,
+    total,
+    city,
+    deliverySlot,
+    event,
+    paymentMethod,
+    actorName,
   });
+  const payload = JSON.stringify(payloadObj);
 
   let sent = 0;
   const expiredIds = [];
 
   await Promise.all(
-    subscriptions.map(async (sub) => {
+    targetSubscriptions.map(async (sub) => {
       try {
         await webpush.sendNotification(
           {
@@ -146,14 +244,23 @@ export async function sendAdminOrderPushNotification({
   return {
     sent,
     totalSubscriptions: subscriptions.length,
+    targetedSubscriptions: targetSubscriptions.length,
+    excludedCount: subscriptions.length - targetSubscriptions.length,
     pruned: expiredIds.length,
   };
 }
 
+const ALLOWED_PUSH_EVENTS = new Set([
+  'new_web_order',
+  'new_manual_order',
+  'new_pos_sale',
+  'payment_approved',
+]);
+
 /**
  * Serverless Endpoint: /api/admin-push-notify
  * - GET: devuelve la llave pública VAPID y estado de configuración
- * - POST: valida que el pedido exista en Supabase y envía Web Push a todos los dispositivos admin suscritos
+ * - POST: valida que el pedido exista en Supabase y envía Web Push a los dispositivos admin suscritos
  */
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -169,6 +276,7 @@ export default async function handler(req, res) {
   if (req.method === 'GET') {
     return res.status(200).json({
       configured: Boolean(publicKey && privateKey),
+      serviceRoleConfigured: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()),
       publicKey: publicKey || null,
     });
   }
@@ -179,20 +287,46 @@ export default async function handler(req, res) {
 
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-    const { orderId, event = 'new_web_order' } = body;
+    const {
+      orderId,
+      event: rawEvent = 'new_web_order',
+      actorName = null,
+      excludeAdminEmail = null,
+      excludeUserId = null,
+      excludeEndpoint = null,
+    } = body;
 
     if (!orderId) {
       return res.status(400).json({ error: 'orderId requerido' });
     }
 
+    const event = ALLOWED_PUSH_EVENTS.has(rawEvent) ? rawEvent : 'new_web_order';
+
     // Verificar contra Supabase que el pedido exista realmente para evitar spam al endpoint público
-    const { data: orderRow, error: orderErr } = await supabase
+    let orderRow = null;
+    let orderErr = null;
+    const extendedRes = await supabase
       .from('orders')
       .select(
-        'id, customer_name, total, city, delivery_slot, payment_method, payment_status, mercadopago_preference_id, channel'
+        'id, customer_name, total, city, delivery_slot, payment_method, payment_status, mercadopago_preference_id, channel, sold_by_name, sold_by_email'
       )
       .eq('id', String(orderId))
       .maybeSingle();
+
+    if (extendedRes.error && (extendedRes.error.code === '42703' || String(extendedRes.error.message || '').includes('column'))) {
+      const baseRes = await supabase
+        .from('orders')
+        .select(
+          'id, customer_name, total, city, delivery_slot, payment_method, payment_status, mercadopago_preference_id, channel'
+        )
+        .eq('id', String(orderId))
+        .maybeSingle();
+      orderRow = baseRes.data;
+      orderErr = baseRes.error;
+    } else {
+      orderRow = extendedRes.data;
+      orderErr = extendedRes.error;
+    }
 
     if (orderErr || !orderRow) {
       return res.status(404).json({ error: 'Pedido no encontrado' });
@@ -203,7 +337,7 @@ export default async function handler(req, res) {
       /mercado\s*pago/i.test(String(orderRow.payment_method || ''));
     const isPaidOrder = String(orderRow.payment_status || '').toLowerCase() === 'pagado';
 
-    // Defensa en profundidad: nunca notificar intentos pendientes de Mercado Pago
+    // Defensa en profundidad: nunca notificar intentos pendientes de Mercado Pago web
     if (event === 'new_web_order' && isMercadoPagoOrder && !isPaidOrder) {
       return res.status(200).json({
         ok: true,
@@ -223,6 +357,9 @@ export default async function handler(req, res) {
       });
     }
 
+    const resolvedActorName = actorName || orderRow.sold_by_name || null;
+    const resolvedExcludeEmail = excludeAdminEmail || (event !== 'new_web_order' && event !== 'payment_approved' ? orderRow.sold_by_email : null);
+
     const result = await sendAdminOrderPushNotification({
       orderId: orderRow.id,
       customerName: orderRow.customer_name,
@@ -231,6 +368,10 @@ export default async function handler(req, res) {
       deliverySlot: orderRow.delivery_slot,
       paymentMethod: orderRow.payment_method,
       event,
+      actorName: resolvedActorName,
+      excludeAdminEmail: resolvedExcludeEmail,
+      excludeUserId,
+      excludeEndpoint,
     });
 
     return res.status(200).json({ ok: true, ...result });
