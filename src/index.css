@@ -5135,4 +5135,46 @@ dialog::backdrop {
   }
 }
 
+/* Variant Selector: Popover (Desktop) & Bottom Sheet (Mobile) animations */
+@keyframes variantBackdropFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes variantPopoverIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.variant-backdrop-enter {
+  animation: variantBackdropFade 180ms ease-out both;
+}
+
+.variant-popover-enter {
+  animation: variantPopoverIn 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.variant-sheet-enter {
+  animation: iosSheetPresent 240ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .variant-backdrop-enter,
+  .variant-popover-enter,
+  .variant-sheet-enter {
+    animation: none !important;
+  }
+}
+
+
 

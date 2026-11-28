@@ -3,10 +3,10 @@ import { Link } from 'react-router-dom';
 import { Plus, Minus, Trash2, Sparkles, Stethoscope } from 'lucide-react';
 import {
   getDefaultAvailableVariantIndex,
-  getFlavorSwatchStyle,
   resolveProductImage,
 } from '../../utils/productVariants';
 import { formatCLP } from '../../utils/formatters';
+import VariantSelector from './VariantSelector';
 
 /**
  * Tarjeta vertical compacta de producto para el Catálogo Digital Express (/catalogo).
@@ -23,7 +23,6 @@ export default function DigitalCatalogItemCard({
   const hasUserSelectedRef = useRef(false);
   const lastProductIdRef = useRef(product?.id);
   const variants = useMemo(() => product?.variants || [], [product?.variants]);
-  const hasVariants = variants.length > 1;
   const isFlavorFamily = Boolean(product?.hasFlavorVariants);
   const defaultAvailableIdx = getDefaultAvailableVariantIndex(variants);
   const variantAvailabilitySignature = variants
@@ -107,38 +106,86 @@ export default function DigitalCatalogItemCard({
 
   const resolvedImg = resolveProductImage(activeVariant || product);
 
+  const buildVariantCartPayload = (targetVariant) => {
+    const targetFormat =
+      targetVariant?.format ||
+      targetVariant?.weight ||
+      selectedFormat ||
+      'Estándar';
+    const targetStock =
+      targetVariant && typeof targetVariant.stock === 'number'
+        ? targetVariant.stock
+        : activeStock;
+
+    if (targetVariant) {
+      return {
+        format: targetFormat,
+        item: {
+          ...product,
+          id: targetVariant.id || product.id,
+          productId: targetVariant.id || product.id,
+          name: isFlavorFamily
+            ? targetVariant.name ||
+              (targetVariant.format ? `${product.name} - ${targetVariant.format}` : product.name)
+            : product.name,
+          image: targetVariant.image || product.image,
+          sku: targetVariant.sku || product.sku,
+          price: targetVariant.price,
+          unitCostNeto: targetVariant.unitCostNeto,
+          shippingUnitCost: targetVariant.shippingUnitCost || product.shippingUnitCost || 0,
+          format: targetFormat,
+          weight: targetFormat,
+          selectedWeight: targetFormat,
+          stock: targetStock,
+        },
+      };
+    }
+
+    return {
+      format: selectedFormat,
+      item: {
+        ...product,
+        price: unitPrice,
+        format: selectedFormat,
+        weight: selectedFormat,
+        selectedWeight: selectedFormat,
+        stock: activeStock,
+      },
+    };
+  };
+
   const handleQuickAdd = (e) => {
     e.stopPropagation();
     if (isOutOfStock) return;
+    const { item, format } = buildVariantCartPayload(activeVariant);
+    onAddToCart(item, format, 1, { openDrawer: false });
+  };
 
-    const itemToAdd = activeVariant
-      ? {
-          ...product,
-          id: activeVariant.id || product.id,
-          productId: activeVariant.id || product.id,
-          name: isFlavorFamily
-            ? activeVariant.name || (activeVariant.format ? `${product.name} - ${activeVariant.format}` : product.name)
-            : product.name,
-          image: activeVariant.image || product.image,
-          sku: activeVariant.sku || product.sku,
-          price: activeVariant.price,
-          unitCostNeto: activeVariant.unitCostNeto,
-          shippingUnitCost: activeVariant.shippingUnitCost || product.shippingUnitCost || 0,
-          format: selectedFormat,
-          weight: selectedFormat,
-          selectedWeight: selectedFormat,
-          stock: activeStock,
-        }
-      : {
-          ...product,
-          price: unitPrice,
-          format: selectedFormat,
-          weight: selectedFormat,
-          selectedWeight: selectedFormat,
-          stock: activeStock,
-        };
+  const handleQuickAddVariant = (targetVariant) => {
+    const vStock = typeof targetVariant?.stock === 'number' ? targetVariant.stock : 10;
+    if (vStock <= 0 || Boolean(targetVariant?.isPaused)) return;
+    const { item, format } = buildVariantCartPayload(targetVariant);
+    onAddToCart(item, format, 1, { openDrawer: false });
+  };
 
-    onAddToCart(itemToAdd, selectedFormat, 1, { openDrawer: false });
+  const handleUpdateVariantQty = (targetVariant, delta) => {
+    if (!targetVariant) return;
+    const vId = targetVariant.id || product?.productId || product?.id;
+    const vFmt = targetVariant.format || targetVariant.weight || '';
+    const vStock = typeof targetVariant.stock === 'number' ? targetVariant.stock : 10;
+    const idx = cartItems.findIndex(
+      (item) =>
+        (item.id === vId || item.productId === vId) &&
+        (item.weight === vFmt || item.selectedWeight === vFmt || !vFmt)
+    );
+    if (idx < 0) return;
+    const currentQty = cartItems[idx]?.quantity || 0;
+    const nextQty = currentQty + delta;
+    if (nextQty <= 0) {
+      onRemoveItem(idx);
+    } else if (nextQty <= vStock) {
+      onUpdateQuantity(idx, nextQty);
+    }
   };
 
   const handleIncrement = (e) => {
@@ -245,73 +292,18 @@ export default function DigitalCatalogItemCard({
             </h3>
           </Link>
 
-          {/* Selector rápido de variantes (pesos o sabores) */}
-          {hasVariants ? (
-            isFlavorFamily ? (
-              <div className="pt-0.5 space-y-1">
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-                  {variants.map((v, idx) => {
-                    const isSel = safeIdx === idx;
-                    const vOut = (typeof v.stock === 'number' ? v.stock : 10) <= 0 || Boolean(v.isPaused);
-                    const swatch = getFlavorSwatchStyle(v.format);
-
-                    return (
-                      <button
-                        key={v.id || idx}
-                        type="button"
-                        onClick={() => handleSelectVariant(idx)}
-                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10.5px] font-bold border transition-all shrink-0 cursor-pointer active:scale-95 ${
-                          isSel
-                            ? 'bg-[#1D1D1F] text-[#F5BA13] border-[#1D1D1F]'
-                            : vOut
-                              ? 'bg-slate-100 text-slate-400 border-slate-200 line-through opacity-70'
-                              : 'bg-[#FAF8F4] text-[#1D1D1F] border-[#1D1D1F]/12 hover:border-[#F5BA13]'
-                        }`}
-                      >
-                        <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/60"
-                          style={{ backgroundColor: swatch.primaryColor }}
-                        />
-                        <span>{v.format}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : (
-              <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                {variants.map((v, idx) => {
-                  const isSel = safeIdx === idx;
-                  const vOut = (typeof v.stock === 'number' ? v.stock : 10) <= 0 || Boolean(v.isPaused);
-                  return (
-                    <button
-                      key={v.id || idx}
-                      type="button"
-                      onClick={() => handleSelectVariant(idx)}
-                      className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold border transition-all cursor-pointer active:scale-95 ${
-                        isSel
-                          ? 'bg-[#1D1D1F] text-[#F5BA13] border-[#1D1D1F] shadow-2xs'
-                          : vOut
-                            ? 'bg-slate-100 text-slate-400 border-slate-200 line-through opacity-70'
-                            : 'bg-[#FAF8F4] text-[#78350F] border-[#F5BA13]/45 hover:bg-[#FEF3C7]'
-                      }`}
-                    >
-                      {v.format}
-                    </button>
-                  );
-                })}
-              </div>
-            )
-          ) : (
-            selectedFormat &&
-            selectedFormat !== 'Estándar' && (
-              <div className="pt-0.5">
-                <span className="inline-block px-2 py-0.5 rounded-full bg-[#FAF8F4] border border-[#1D1D1F]/10 text-[10.5px] font-bold text-slate-600">
-                  {selectedFormat}
-                </span>
-              </div>
-            )
-          )}
+          {/* Selector adaptativo de variantes (pesos o sabores) */}
+          <VariantSelector
+            product={product}
+            variants={variants}
+            selectedIdx={safeIdx}
+            isFlavorFamily={isFlavorFamily}
+            selectedFormat={selectedFormat}
+            cartItems={cartItems}
+            onSelectVariant={handleSelectVariant}
+            onQuickAddVariant={handleQuickAddVariant}
+            onUpdateVariantQty={handleUpdateVariantQty}
+          />
         </div>
 
         {/* Fila inferior: Precio + Acción (+ Agregar o Stepper - N +) */}

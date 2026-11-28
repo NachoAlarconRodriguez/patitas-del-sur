@@ -322,8 +322,8 @@ export default function ProductCard({ product, onSelectProduct: _onSelectProduct
               {isFlavorFamily ? (
                 /* Flavor Swatches */
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs min-h-[18px]">
-                    <div className="text-slate-500 font-medium text-[11px] truncate mr-2">
+                  <div className="flex items-center justify-between text-xs min-h-[18px] gap-2">
+                    <div className="text-slate-500 font-medium text-[11px] truncate">
                       {hoveredVariantIdx !== null ? (
                         <span>
                           Sabor: <strong className="text-slate-900 font-bold">{displayVariant?.format}</strong>
@@ -346,48 +346,54 @@ export default function ProductCard({ product, onSelectProduct: _onSelectProduct
                       )}
                     </div>
 
-                    {hoveredVariantIdx !== null ? (
-                      <span
-                        className={`text-[10px] font-bold shrink-0 ${
-                          displayVariant?.stock <= 0
-                            ? 'text-rose-500'
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-[10px] font-extrabold text-[#78350F] bg-[#FEF3C7] border border-[#F5BA13]/45 px-1.5 py-0.5 rounded-full leading-none">
+                        {variants.length} sabores
+                      </span>
+
+                      {hoveredVariantIdx !== null ? (
+                        <span
+                          className={`text-[10px] font-bold shrink-0 ${
+                            displayVariant?.stock <= 0
+                              ? 'text-rose-500'
+                              : displayVariant?.stock === 1
+                              ? 'text-amber-600'
+                              : 'text-amber-700'
+                          }`}
+                        >
+                          {displayVariant?.stock <= 0
+                            ? 'Agotado'
                             : displayVariant?.stock === 1
-                            ? 'text-amber-600'
-                            : 'text-amber-700'
-                        }`}
-                      >
-                        {displayVariant?.stock <= 0
-                          ? 'Agotado'
-                          : displayVariant?.stock === 1
-                          ? '¡Última unidad!'
-                          : `${displayVariant?.stock} disp.`}
-                      </span>
-                    ) : selectedVariants.length > 1 ? (
-                      <span className="text-[10px] font-bold text-[#78350F] shrink-0 bg-amber-100 px-2 py-0.5 rounded-full">
-                        {selectedVariants.length} seleccionados
-                      </span>
-                    ) : selectedVariants.length === 1 ? (
-                      <span
-                        className={`text-[10px] font-bold shrink-0 ${
-                          selectedVariants[0]?.stock <= 0
-                            ? 'text-rose-500'
+                            ? '¡Última u.!'
+                            : `${displayVariant?.stock} disp.`}
+                        </span>
+                      ) : selectedVariants.length > 1 ? (
+                        <span className="text-[10px] font-bold text-[#1D1D1F] shrink-0 bg-[#F5BA13]/25 px-1.5 py-0.5 rounded-full leading-none">
+                          {selectedVariants.length} sel.
+                        </span>
+                      ) : selectedVariants.length === 1 ? (
+                        <span
+                          className={`text-[10px] font-bold shrink-0 ${
+                            selectedVariants[0]?.stock <= 0
+                              ? 'text-rose-500'
+                              : selectedVariants[0]?.stock === 1
+                              ? 'text-amber-600'
+                              : 'text-amber-700'
+                          }`}
+                        >
+                          {selectedVariants[0]?.stock <= 0
+                            ? 'Agotado'
                             : selectedVariants[0]?.stock === 1
-                            ? 'text-amber-600'
-                            : 'text-amber-700'
-                        }`}
-                      >
-                        {selectedVariants[0]?.stock <= 0
-                          ? 'Agotado'
-                          : selectedVariants[0]?.stock === 1
-                          ? '¡Última unidad!'
-                          : `${selectedVariants[0]?.stock} disp.`}
-                      </span>
-                    ) : null}
+                            ? '¡Última u.!'
+                            : `${selectedVariants[0]?.stock} disp.`}
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
 
-                  {/* Swatches Horizontal Row */}
+                  {/* Swatches Wrapped Grid (sin recorte horizontal en móvil ni escritorio) */}
                   <div
-                    className="flex items-center gap-2.5 py-1 px-0.5 overflow-x-auto scrollbar-none"
+                    className="flex flex-wrap items-center gap-2 py-1 px-0.5"
                     onMouseLeave={() => setHoveredVariantIdx(null)}
                   >
                     {variants.map((v, idx) => {
@@ -414,7 +420,7 @@ export default function ProductCard({ product, onSelectProduct: _onSelectProduct
                               ? 'scale-105'
                               : 'hover:scale-110 active:scale-95'
                           }`}
-                          style={{ width: '27px', height: '27px' }}
+                          style={{ width: '28px', height: '28px' }}
                           title={`${v.format}${vOutOfStock ? ' (Agotado)' : ` - ${formatCLP(v.price)}`}`}
                           aria-label={`Seleccionar sabor ${v.format}`}
                           aria-pressed={isSelected}
@@ -449,8 +455,10 @@ export default function ProductCard({ product, onSelectProduct: _onSelectProduct
               ) : (
                 /* Standard Weights (e.g. 2 kg, 6 kg, 11.35 kg) — Kibory .tag Pill Style */
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                    <span>Formato:</span>
+                  <div className="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider gap-2">
+                    <span>
+                      Formato <span className="text-slate-500">({variants.length} tamaños)</span>:
+                    </span>
                     {activeVariant && (
                       <span
                         className={
@@ -479,7 +487,7 @@ export default function ProductCard({ product, onSelectProduct: _onSelectProduct
                             hasUserSelectedRef.current = true;
                             setSelectedVariantIdx(idx);
                           }}
-                          className={`text-xs font-bold px-3 py-1 rounded-full transition-all cursor-pointer ${
+                          className={`min-h-[30px] text-xs font-bold px-3 py-1 rounded-full transition-all cursor-pointer ${
                             isSelected
                               ? 'bg-[#1D1D1F] text-[#F5BA13] font-extrabold shadow-xs scale-105 ring-2 ring-[#F5BA13]/50'
                               : vOutOfStock
