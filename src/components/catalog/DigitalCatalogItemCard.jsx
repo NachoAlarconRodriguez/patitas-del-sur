@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Minus, Trash2, Sparkles, Stethoscope } from 'lucide-react';
+import { Plus, Minus, Trash2, Sparkles, Stethoscope, Info } from 'lucide-react';
 import {
   getDefaultAvailableVariantIndex,
   resolveProductImage,
@@ -206,7 +206,10 @@ export default function DigitalCatalogItemCard({
 
   const handleOpenQuickView = () => {
     if (onSelectProduct) {
-      onSelectProduct(product);
+      onSelectProduct(product, {
+        variantId: activeVariant?.id || null,
+        format: selectedFormat || null,
+      });
     }
   };
 
@@ -224,8 +227,8 @@ export default function DigitalCatalogItemCard({
       <button
         type="button"
         onClick={handleOpenQuickView}
-        className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-xl bg-[#FAF8F4] border border-[#1D1D1F]/8 overflow-hidden shrink-0 flex items-center justify-center p-1.5 cursor-pointer group active:scale-95 transition-transform"
-        aria-label={`Ver detalle de ${product.name}`}
+        className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-xl bg-[#FAF8F4] border border-[#1D1D1F]/8 overflow-hidden shrink-0 flex items-center justify-center p-1.5 pb-5 cursor-pointer group active:scale-95 transition-transform"
+        aria-label={`Ver ficha de ${product.name}`}
       >
         <img
           src={resolvedImg}
@@ -254,6 +257,12 @@ export default function DigitalCatalogItemCard({
             {totalProductInCart} en carro
           </span>
         ) : null}
+
+        {/* Señal visual sutil para abrir la ficha rápida */}
+        <span className="absolute bottom-1 inset-x-1 mx-auto w-fit inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/95 backdrop-blur-xs border border-[#1D1D1F]/12 text-[#1D1D1F] text-[9.5px] font-extrabold shadow-2xs group-hover:bg-[#1D1D1F] group-hover:text-[#F5BA13] group-hover:border-[#1D1D1F] transition-colors">
+          <Info className="w-2.5 h-2.5 shrink-0" />
+          <span>Ver ficha</span>
+        </span>
       </button>
 
       {/* Información + Variantes + Precio y Acción */}

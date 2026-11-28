@@ -156,6 +156,7 @@ export default function App() {
     return false;
   });
   const [selectedProductModal, setSelectedProductModal] = useState(null);
+  const [selectedProductModalVariant, setSelectedProductModalVariant] = useState(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
 
   // Atribución ligera de origen (Catálogo Digital / Instagram / WhatsApp WebViews)
@@ -492,12 +493,18 @@ export default function App() {
   };
 
   // Product Modal Quick View
-  const handleSelectProduct = (product) => {
+  const handleSelectProduct = (product, options = null) => {
     setSelectedProductModal(product);
+    setSelectedProductModalVariant(
+      options && typeof options === 'object'
+        ? { variantId: options.variantId || null, format: options.format || null }
+        : null
+    );
   };
 
   const handleCloseProductModal = () => {
     setSelectedProductModal(null);
+    setSelectedProductModalVariant(null);
   };
 
   const totalCartCount = cartItems.reduce((acc, item) => acc + (item.quantity || 1), 0);
@@ -730,6 +737,8 @@ export default function App() {
       {selectedProductModal && (
         <ProductModal
           product={selectedProductModal}
+          initialVariant={selectedProductModalVariant}
+          cartItems={cartItems}
           onClose={handleCloseProductModal}
           onAddToCart={(prod, weight, qty) =>
             handleAddToCart(prod, weight, qty, { openDrawer: !isDigitalCatalog })
