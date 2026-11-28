@@ -180,6 +180,13 @@ export const BOWL_IMAGE_BANK = [
     keywords: ['espinaca', 'acelga', 'kale', 'brocoli', 'alfalfa', 'verdura', 'vegetal', 'espirulina', 'alga', 'kelp'],
   },
   {
+    id: 'harina-guisantes',
+    label: 'Harina de Guisantes / Arvejas',
+    category: 'Verduras y Legumbres',
+    url: '/images/bowl/ing-harina-guisantes.webp',
+    keywords: ['harina de guisantes', 'harina de arvejas', 'proteina de guisante', 'proteina de arveja'],
+  },
+  {
     id: 'arvejas',
     label: 'Arvejas / Guisantes',
     category: 'Verduras y Legumbres',
@@ -187,11 +194,18 @@ export const BOWL_IMAGE_BANK = [
     keywords: ['arveja', 'arvejas', 'guisante', 'guisantes', 'chicharo'],
   },
   {
+    id: 'garbanzos',
+    label: 'Garbanzos',
+    category: 'Verduras y Legumbres',
+    url: '/images/bowl/ing-garbanzos.webp',
+    keywords: ['garbanzo', 'garbanzos'],
+  },
+  {
     id: 'lentejas',
-    label: 'Lentejas / Garbanzos',
+    label: 'Lentejas / Legumbres',
     category: 'Verduras y Legumbres',
     url: '/images/bowl/ing-lentejas.webp',
-    keywords: ['lenteja', 'lentejas', 'garbanzo', 'garbanzos', 'haba', 'habas', 'legumbre', 'poroto', 'frijol'],
+    keywords: ['lenteja', 'lentejas', 'haba', 'habas', 'legumbre', 'poroto', 'frijol'],
   },
   {
     id: 'soya',
