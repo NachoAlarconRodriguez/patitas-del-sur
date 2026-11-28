@@ -115,8 +115,19 @@ export async function fetchProductsFromSupabase({ allowMockFallback = true } = {
           isActive: item.is_active ?? item.isActive,
           proteinValue: item.protein_value ?? item.proteinValue,
           proteinPercent: item.protein_percent ?? item.proteinPercent,
-          mainProtein: item.main_protein || item.mainProtein || 'Pollo',
-          grainLevel: item.gama || item.grain_level || item.grainLevel || 'free',
+          mainProtein:
+            item.main_protein ||
+            item.mainProtein ||
+            (/arena|sanitaria|higiene|accesorio|juguete|antiparasit/i.test(String(item.category || ''))
+              ? null
+              : 'Pollo'),
+          grainLevel:
+            item.gama ||
+            item.grain_level ||
+            item.grainLevel ||
+            (/arena|sanitaria|higiene|accesorio|juguete|antiparasit/i.test(String(item.category || ''))
+              ? null
+              : 'free'),
           vetDetail: item.vet_detail || item.vetDetail || null,
           lifeStage: item.life_stage || item.lifeStage || 'adulto',
           unitCostNeto: item.unit_cost_neto ?? item.unitCostNeto ?? 0,

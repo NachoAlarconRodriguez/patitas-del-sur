@@ -14,6 +14,7 @@ import PawProgressLoader from '../components/PawProgressLoader';
 import ProductIngredientsBowl from '../components/ProductIngredientsBowl';
 import FeedingCalculatorTab from '../components/product/FeedingCalculatorTab';
 import SEOHead from '../components/SEOHead';
+import { isNonFoodProduct } from '../utils/productNutrition';
 import { getProductSchema, getBreadcrumbSchema } from '../utils/schemaGenerators';
 import {
   ArrowLeft,
@@ -243,13 +244,24 @@ export default function ProductDetailView({ onAddToCart, onSelectProduct, cartIt
     return list;
   }, [product, activeVariant, isDog]);
 
-  // Análisis garantizado clasificado: 4 métricas principales fijas + micronutrientes/otros
+  const isNonFood = useMemo(() => isNonFoodProduct(displayProduct), [displayProduct]);
+
+  // Análisis garantizado clasificado: 4 métricas principales fijas (alimentos) o especificaciones técnicas (arenas/accesorios)
   const { primaryGuaranteed, secondaryGuaranteed } = useMemo(() => {
     const analysis =
       displayProduct?.guaranteedAnalysis && typeof displayProduct.guaranteedAnalysis === 'object'
         ? displayProduct.guaranteedAnalysis
         : {};
-    const entries = Object.entries(analysis);
+    const entries = Object.entries(analysis).filter(
+      ([k, v]) => !String(k).startsWith('_') && v !== null && v !== undefined && String(v).trim() !== ''
+    );
+
+    if (isNonFood) {
+      return {
+        primaryGuaranteed: [],
+        secondaryGuaranteed: entries.map(([k, v]) => ({ label: k, value: v })),
+      };
+    }
 
     const PRIMARY_SPECS = [
       {
@@ -289,7 +301,7 @@ export default function ProductDetailView({ onAddToCart, onSelectProduct, cartIt
       .map(([k, v]) => ({ label: k, value: v }));
 
     return { primaryGuaranteed: primaryList, secondaryGuaranteed: secondaryList };
-  }, [displayProduct?.guaranteedAnalysis, displayProduct?.proteinValue]);
+  }, [displayProduct?.guaranteedAnalysis, displayProduct?.proteinValue, isNonFood]);
 
   // Lista normalizada de ingredientes limpios
   const ingredientList = useMemo(() => {
@@ -986,48 +998,50 @@ export default function ProductDetailView({ onAddToCart, onSelectProduct, cartIt
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={activeTab === 'ingredientes'}
+                  aria-selected={activeTab === 'ingredientes' || (isNonFood && activeTab === 'racion')}
                   onClick={() => setActiveTab('ingredientes')}
                   className={`group flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-full text-xs sm:text-[13px] font-extrabold tracking-tight transition-all duration-200 shrink-0 cursor-pointer active:scale-95 ${
-                    activeTab === 'ingredientes'
+                    activeTab === 'ingredientes' || (isNonFood && activeTab === 'racion')
                       ? 'bg-[#141414] text-white shadow-[0_6px_16px_-4px_rgba(20,20,20,0.28)]'
                       : 'bg-transparent text-stone-600 hover:bg-white/90 hover:text-[#141414] hover:shadow-2xs'
                   }`}
                 >
                   <span
                     className={`w-6 h-6 rounded-full flex items-center justify-center transition-colors ${
-                      activeTab === 'ingredientes'
+                      activeTab === 'ingredientes' || (isNonFood && activeTab === 'racion')
                         ? 'bg-[#F5BA13] text-[#141414]'
                         : 'bg-white/80 text-[#D97706] group-hover:bg-[#FEF3C7]'
                     }`}
                   >
                     <Utensils className="w-3.5 h-3.5" />
                   </span>
-                  <span>Ingredientes & Análisis</span>
+                  <span>{isNonFood ? 'Ficha & Características' : 'Ingredientes & Análisis'}</span>
                 </button>
 
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'racion'}
-                  onClick={() => setActiveTab('racion')}
-                  className={`group flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-full text-xs sm:text-[13px] font-extrabold tracking-tight transition-all duration-200 shrink-0 cursor-pointer active:scale-95 ${
-                    activeTab === 'racion'
-                      ? 'bg-[#141414] text-white shadow-[0_6px_16px_-4px_rgba(20,20,20,0.28)]'
-                      : 'bg-transparent text-stone-600 hover:bg-white/90 hover:text-[#141414] hover:shadow-2xs'
-                  }`}
-                >
-                  <span
-                    className={`w-6 h-6 rounded-full flex items-center justify-center transition-colors ${
+                {!isNonFood && (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'racion'}
+                    onClick={() => setActiveTab('racion')}
+                    className={`group flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-full text-xs sm:text-[13px] font-extrabold tracking-tight transition-all duration-200 shrink-0 cursor-pointer active:scale-95 ${
                       activeTab === 'racion'
-                        ? 'bg-[#F5BA13] text-[#141414]'
-                        : 'bg-white/80 text-[#D97706] group-hover:bg-[#FEF3C7]'
+                        ? 'bg-[#141414] text-white shadow-[0_6px_16px_-4px_rgba(20,20,20,0.28)]'
+                        : 'bg-transparent text-stone-600 hover:bg-white/90 hover:text-[#141414] hover:shadow-2xs'
                     }`}
                   >
-                    <Scale className="w-3.5 h-3.5" />
-                  </span>
-                  <span>Guía de Alimentación</span>
-                </button>
+                    <span
+                      className={`w-6 h-6 rounded-full flex items-center justify-center transition-colors ${
+                        activeTab === 'racion'
+                          ? 'bg-[#F5BA13] text-[#141414]'
+                          : 'bg-white/80 text-[#D97706] group-hover:bg-[#FEF3C7]'
+                      }`}
+                    >
+                      <Scale className="w-3.5 h-3.5" />
+                    </span>
+                    <span>Guía de Alimentación</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -1079,82 +1093,84 @@ export default function ProductDetailView({ onAddToCart, onSelectProduct, cartIt
               </div>
             </div>
 
-            {/* TAB 1: PLATO INTERACTIVO DE INGREDIENTES + ANÁLISIS GARANTIZADO + LISTA COMPLETA */}
-            {activeTab === 'ingredientes' && (
+            {/* TAB 1: PLATO INTERACTIVO + ANÁLISIS (ALIMENTOS) / FICHA & CARACTERÍSTICAS (ARENAS) */}
+            {(activeTab === 'ingredientes' || (isNonFood && activeTab === 'racion')) && (
               <div className="space-y-5 pt-0.5 animate-in fade-in duration-200">
-                {/* 1. Interactive Ingredients Bowl Explorer (con plato y animaciones) */}
-                <ProductIngredientsBowl product={displayProduct} embedded={true} />
+                {/* 1. Interactive Ingredients Bowl Explorer (solo alimentos) */}
+                {!isNonFood && <ProductIngredientsBowl product={displayProduct} embedded={true} />}
 
-                {/* 2. Análisis Nutricional Garantizado + Lista Completa de Ingredientes */}
+                {/* 2. Análisis Nutricional Garantizado / Especificaciones + Composición */}
                 <div
                   className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch text-[#1D1D1F]"
                   style={{ fontFamily: 'var(--font-ui)' }}
                 >
-                  {/* Left/Top: Guaranteed Analysis Table */}
+                  {/* Left/Top: Guaranteed Analysis / Specs Table */}
                   <div className="lg:col-span-6 flex flex-col gap-4 p-5 sm:p-6 rounded-[24px] bg-[#FAF8F4] border border-[#1D1D1F]/[0.08] shadow-[0_16px_40px_-24px_rgba(29,29,31,0.08)]">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div className="flex items-center gap-2.5 flex-wrap min-w-0">
                         <span className="inline-flex items-center gap-1.5 h-7 px-3 rounded-full bg-white border border-[#1D1D1F]/[0.1] shadow-[0_6px_16px_-10px_rgba(29,29,31,0.22)] text-[12px] font-semibold text-[#1D1D1F] whitespace-nowrap shrink-0">
                           <span className="w-2 h-2 rounded-full bg-[#F5BA13] shrink-0" />
-                          Análisis nutricional
+                          {isNonFood ? 'Ficha técnica' : 'Análisis nutricional'}
                         </span>
                         <h3
                           className="text-[17px] sm:text-[19px] font-bold tracking-[-0.025em] text-[#1D1D1F] leading-tight"
                           style={{ fontFamily: 'var(--font-display)' }}
                         >
-                          Valores garantizados
+                          {isNonFood ? 'Especificaciones clave' : 'Valores garantizados'}
                         </h3>
                       </div>
                     </div>
 
-                    {/* 4 Métricas Principales destacadas */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                      {primaryGuaranteed.map((item, idx) => {
-                        const rawVal = String(item.value ?? '').trim();
-                        const parsed = rawVal.match(/^(\d+(?:[.,]\d+)?\s*%)\s*(.+)$/);
-                        const mainVal = parsed ? parsed[1].replace(/\s+%/, '%') : rawVal;
-                        const qualifier = parsed ? parsed[2].trim() : '';
-                        const isLead = idx === 0;
+                    {/* 4 Métricas Principales destacadas (alimentos) */}
+                    {primaryGuaranteed.length > 0 && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        {primaryGuaranteed.map((item, idx) => {
+                          const rawVal = String(item.value ?? '').trim();
+                          const parsed = rawVal.match(/^(\d+(?:[.,]\d+)?\s*%)\s*(.+)$/);
+                          const mainVal = parsed ? parsed[1].replace(/\s+%/, '%') : rawVal;
+                          const qualifier = parsed ? parsed[2].trim() : '';
+                          const isLead = idx === 0;
 
-                        return (
-                          <div
-                            key={item.label}
-                            className={`flex flex-col items-center justify-center px-2.5 py-3 rounded-2xl bg-white border text-center transition-colors ${
-                              isLead
-                                ? 'border-[#D97706]/30 shadow-[0_10px_24px_-16px_rgba(217,119,6,0.35)]'
-                                : 'border-[#1D1D1F]/[0.08] shadow-[0_8px_20px_-16px_rgba(29,29,31,0.18)]'
-                            }`}
-                          >
-                            <div className="flex items-baseline justify-center gap-1 max-w-full flex-wrap">
-                              <span
-                                className={`text-[21px] xl:text-[25px] font-bold tracking-[-0.03em] leading-none ${
-                                  isLead ? 'text-[#B45309]' : 'text-[#1D1D1F]'
-                                }`}
-                                style={{ fontFamily: 'var(--font-display)' }}
-                              >
-                                {mainVal}
-                              </span>
-                              {qualifier && (
-                                <span className="text-[11px] font-semibold text-[#1D1D1F]/55 leading-none">
-                                  {qualifier}
-                                </span>
-                              )}
-                            </div>
-                            <span
-                              className={`mt-2 inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[10.5px] xl:text-[11px] font-semibold leading-tight max-w-full ${
+                          return (
+                            <div
+                              key={item.label}
+                              className={`flex flex-col items-center justify-center px-2.5 py-3 rounded-2xl bg-white border text-center transition-colors ${
                                 isLead
-                                  ? 'bg-[#D97706] text-white'
-                                  : 'bg-[#1D1D1F]/[0.055] text-[#1D1D1F]/75'
+                                  ? 'border-[#D97706]/30 shadow-[0_10px_24px_-16px_rgba(217,119,6,0.35)]'
+                                  : 'border-[#1D1D1F]/[0.08] shadow-[0_8px_20px_-16px_rgba(29,29,31,0.18)]'
                               }`}
                             >
-                              {item.label}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
+                              <div className="flex items-baseline justify-center gap-1 max-w-full flex-wrap">
+                                <span
+                                  className={`text-[21px] xl:text-[25px] font-bold tracking-[-0.03em] leading-none ${
+                                    isLead ? 'text-[#B45309]' : 'text-[#1D1D1F]'
+                                  }`}
+                                  style={{ fontFamily: 'var(--font-display)' }}
+                                >
+                                  {mainVal}
+                                </span>
+                                {qualifier && (
+                                  <span className="text-[11px] font-semibold text-[#1D1D1F]/55 leading-none">
+                                    {qualifier}
+                                  </span>
+                                )}
+                              </div>
+                              <span
+                                className={`mt-2 inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[10.5px] xl:text-[11px] font-semibold leading-tight max-w-full ${
+                                  isLead
+                                    ? 'bg-[#D97706] text-white'
+                                    : 'bg-[#1D1D1F]/[0.055] text-[#1D1D1F]/75'
+                                }`}
+                              >
+                                {item.label}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
 
-                    {/* Otros Componentes / Micronutrientes sin cortes ni desbordes */}
+                    {/* Otros Componentes / Especificaciones técnicas sin cortes ni desbordes */}
                     {secondaryGuaranteed.length > 0 && (() => {
                       const compactItems = secondaryGuaranteed.filter(
                         (it) => String(it.value ?? '').trim().length <= 16
@@ -1165,12 +1181,14 @@ export default function ProductDetailView({ onAddToCart, onSelectProduct, cartIt
                       const orderedSecondary = [...compactItems, ...wideItems];
 
                       return (
-                        <div className="space-y-2.5 pt-3 border-t border-[#1D1D1F]/[0.08]">
-                          <div className="flex items-center justify-between">
-                            <span className="text-[12px] font-semibold text-[#1D1D1F]/65">
-                              Otros componentes garantizados
-                            </span>
-                          </div>
+                        <div className={`space-y-2.5 ${primaryGuaranteed.length > 0 ? 'pt-3 border-t border-[#1D1D1F]/[0.08]' : ''}`}>
+                          {primaryGuaranteed.length > 0 && (
+                            <div className="flex items-center justify-between">
+                              <span className="text-[12px] font-semibold text-[#1D1D1F]/65">
+                                Otros componentes garantizados
+                              </span>
+                            </div>
+                          )}
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             {orderedSecondary.map((item) => {
                               const valStr = String(item.value ?? '').trim();
@@ -1201,22 +1219,22 @@ export default function ProductDetailView({ onAddToCart, onSelectProduct, cartIt
                     })()}
                   </div>
 
-                  {/* Right/Bottom: Ingredientes en texto fluido continuo con Top 5 destacados */}
+                  {/* Right/Bottom: Ingredientes / Composición del producto */}
                   <div className="lg:col-span-6 flex flex-col gap-4 p-5 sm:p-6 rounded-[24px] bg-[#FAF8F4] border border-[#1D1D1F]/[0.08] shadow-[0_16px_40px_-24px_rgba(29,29,31,0.08)]">
                     <div className="flex items-center justify-between flex-wrap gap-2">
                       <div className="flex items-center gap-2.5 flex-wrap min-w-0">
                         <span className="inline-flex items-center gap-1.5 h-7 px-3 rounded-full bg-white border border-[#1D1D1F]/[0.1] shadow-[0_6px_16px_-10px_rgba(29,29,31,0.22)] text-[12px] font-semibold text-[#1D1D1F] whitespace-nowrap shrink-0">
                           <span className="w-2 h-2 rounded-full bg-[#D97706] shrink-0" />
-                          Etiqueta completa
+                          {isNonFood ? 'Composición' : 'Etiqueta completa'}
                         </span>
                         <h3
                           className="text-[17px] sm:text-[19px] font-bold tracking-[-0.025em] text-[#1D1D1F] leading-tight"
                           style={{ fontFamily: 'var(--font-display)' }}
                         >
-                          Composición de la receta
+                          {isNonFood ? 'Materiales y características' : 'Composición de la receta'}
                         </h3>
                       </div>
-                      {ingredientList.length > 5 && (
+                      {!isNonFood && ingredientList.length > 5 && (
                         <span className="inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full bg-[#D97706]/10 text-[#B45309] text-[11px] font-bold whitespace-nowrap">
                           <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#D97706]" />
                           Primeros 5 destacados
@@ -1228,11 +1246,11 @@ export default function ProductDetailView({ onAddToCart, onSelectProduct, cartIt
                       <div className="flex-1 flex flex-col justify-between p-4 sm:p-5 rounded-2xl bg-white border border-[#1D1D1F]/[0.08] shadow-[0_8px_20px_-16px_rgba(29,29,31,0.16)] text-[13px] leading-[1.65]">
                         <p className="text-[#1D1D1F]/70 break-words">
                           {ingredientList.map((name, idx) => {
-                            const isTop5 = idx < 5;
+                            const isTop5 = !isNonFood && idx < 5;
                             const isLast = idx === ingredientList.length - 1;
                             return (
                               <React.Fragment key={idx}>
-                                {isTop5 ? (
+                                {isTop5 || isNonFood ? (
                                   <strong
                                     className="font-bold text-[#1D1D1F]"
                                     style={{ fontFamily: 'var(--font-display)' }}
@@ -1247,7 +1265,7 @@ export default function ProductDetailView({ onAddToCart, onSelectProduct, cartIt
                             );
                           })}
                         </p>
-                        {ingredientList.length >= 5 && (
+                        {!isNonFood && ingredientList.length >= 5 && (
                           <div className="mt-3.5 pt-3 border-t border-[#1D1D1F]/[0.08] text-[11.5px] text-[#1D1D1F]/55 flex items-center gap-2">
                             <Sparkles className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
                             <span>
@@ -1258,7 +1276,9 @@ export default function ProductDetailView({ onAddToCart, onSelectProduct, cartIt
                       </div>
                     ) : (
                       <p className="text-[12.5px] text-[#1D1D1F]/55 italic">
-                        Ingredientes 100% naturales. Información nutricional detallada en proceso de actualización en ficha técnica.
+                        {isNonFood
+                          ? 'Producto seleccionado por Patitas del Sur para máxima higiene y bienestar diario.'
+                          : 'Ingredientes 100% naturales. Información nutricional detallada en proceso de actualización en ficha técnica.'}
                       </p>
                     )}
                   </div>
@@ -1266,8 +1286,8 @@ export default function ProductDetailView({ onAddToCart, onSelectProduct, cartIt
               </div>
             )}
 
-            {/* TAB 2: GUÍA DE ALIMENTACIÓN DIARIA (FORMULARIO MULTI-PASOS) */}
-            {activeTab === 'racion' && (
+            {/* TAB 2: GUÍA DE ALIMENTACIÓN DIARIA (FORMULARIO MULTI-PASOS, SOLO ALIMENTOS) */}
+            {!isNonFood && activeTab === 'racion' && (
               <FeedingCalculatorTab
                 product={displayProduct}
                 isDog={isDog}
@@ -1285,7 +1305,7 @@ export default function ProductDetailView({ onAddToCart, onSelectProduct, cartIt
               />
             )}
 
-            {/* TAB 3: BENEFICIOS DE NUTRICIÓN */}
+            {/* TAB 3: BENEFICIOS */}
             {activeTab === 'beneficios' && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 animate-in fade-in duration-200">
                 {Array.isArray(displayProduct?.benefits) && displayProduct.benefits.length > 0 ? (
@@ -1306,9 +1326,13 @@ export default function ProductDetailView({ onAddToCart, onSelectProduct, cartIt
                       <CheckCircle2 className="w-4 h-4" />
                     </div>
                     <div>
-                      <h4 className="text-xs font-extrabold text-slate-900 mb-0.5">Nutrición Holística Premium</h4>
+                      <h4 className="text-xs font-extrabold text-slate-900 mb-0.5">
+                        {isNonFood ? 'Higiene y Control Superior' : 'Nutrición Holística Premium'}
+                      </h4>
                       <p className="text-[11px] text-slate-600 font-medium leading-relaxed">
-                        Fórmula balanceada rica en nutrientes esenciales para la vitalidad, pelaje saludable y óptima digestión de tu mascota.
+                        {isNonFood
+                          ? 'Seleccionado para mantener el hogar limpio, fresco y cómodo para tu mascota todos los días.'
+                          : 'Fórmula balanceada rica en nutrientes esenciales para la vitalidad, pelaje saludable y óptima digestión de tu mascota.'}
                       </p>
                     </div>
                   </div>
@@ -1328,8 +1352,17 @@ export default function ProductDetailView({ onAddToCart, onSelectProduct, cartIt
                     <div className="text-[10px] text-slate-500 font-bold">{product.reviewsCount} opiniones</div>
                   </div>
                   <div className="text-xs space-y-1 font-semibold text-slate-600">
-                    <p>🟢 98% de dueños notaron mejoras en pelaje en 14 días.</p>
-                    <p>🟢 100% aceptación de palatabilidad y sabor en mascotas exigentes.</p>
+                    {isNonFood ? (
+                      <>
+                        <p>🟢 Alto rendimiento diario con terrones firmes y limpieza rápida.</p>
+                        <p>🟢 Control superior de olores recomendado por familias felinas de Frutillar.</p>
+                      </>
+                    ) : (
+                      <>
+                        <p>🟢 98% de dueños notaron mejoras en pelaje en 14 días.</p>
+                        <p>🟢 100% aceptación de palatabilidad y sabor en mascotas exigentes.</p>
+                      </>
+                    )}
                   </div>
                 </div>
               </div>

@@ -142,11 +142,45 @@ export function extractIngredientList(displayProduct) {
 }
 
 /**
+ * Determina si un producto corresponde a higiene/arena sanitaria o accesorio (no es alimento).
+ */
+export function isNonFoodProduct(displayProduct) {
+  if (!displayProduct) return false;
+  const cat = String(displayProduct.category || '').toLowerCase();
+  if (/alimento|seco|h[uú]medo|lata|sobre|snack|premio/i.test(cat)) return false;
+  return /arena|sanitaria|higiene|accesorio|juguete|antiparasit|pipeta|collar/i.test(cat);
+}
+
+/**
  * Genera hasta 4 píldoras ejecutivas clave para la pestaña Resumen.
  */
 export function buildNutritionHighlights(displayProduct) {
   if (!displayProduct) return [];
   const pills = [];
+
+  if (isNonFoodProduct(displayProduct)) {
+    if (displayProduct.badge) {
+      pills.push({ id: 'badge', emoji: '✨', label: displayProduct.badge });
+    }
+    const stageLabel = displayProduct.targetStageLabel;
+    if (stageLabel) {
+      pills.push({ id: 'stage', emoji: '🐾', label: stageLabel });
+    }
+    const analysis =
+      displayProduct.guaranteedAnalysis && typeof displayProduct.guaranteedAnalysis === 'object'
+        ? Object.entries(displayProduct.guaranteedAnalysis).filter(
+            ([k, v]) => !String(k).startsWith('_') && v !== null && v !== undefined && String(v).trim() !== ''
+          )
+        : [];
+    for (const [k, v] of analysis) {
+      if (pills.length >= 4) break;
+      const val = String(v).trim();
+      if (val.length <= 28) {
+        pills.push({ id: `spec-${k}`, emoji: '✓', label: `${k}: ${val}` });
+      }
+    }
+    return pills.slice(0, 4);
+  }
 
   const isGrainFree =
     /grain\s*free|sin\s*granos/i.test(

@@ -6,6 +6,7 @@ import {
   getFlavorSwatchStyle,
   resolveProductImage,
 } from '../utils/productVariants';
+import { isNonFoodProduct } from '../utils/productNutrition';
 import { formatCLP } from '../utils/formatters';
 
 export default function ProductCard({ product, onSelectProduct: _onSelectProduct, onAddToCart }) {
@@ -99,14 +100,16 @@ export default function ProductCard({ product, onSelectProduct: _onSelectProduct
   const isAddToCartDisabled = isSelectionEmpty || isAllSelectedOutOfStock;
 
   const isDog = product.petType === 'perros';
+  const isNonFood = isNonFoodProduct(product);
   const isGrainFree =
-    product.badge?.toLowerCase().includes('grain') ||
-    product.tagline?.toLowerCase().includes('grain') ||
-    product.brand?.toLowerCase().includes('bravery') ||
-    product.brand?.toLowerCase().includes('acana') ||
-    product.brand?.toLowerCase().includes('orijen') ||
-    product.brand?.toLowerCase().includes('taste') ||
-    product.ingredients?.some((i) => i.toLowerCase().includes('grain free'));
+    !isNonFood &&
+    (product.badge?.toLowerCase().includes('grain') ||
+      product.tagline?.toLowerCase().includes('grain') ||
+      product.brand?.toLowerCase().includes('bravery') ||
+      product.brand?.toLowerCase().includes('acana') ||
+      product.brand?.toLowerCase().includes('orijen') ||
+      product.brand?.toLowerCase().includes('taste') ||
+      product.ingredients?.some((i) => i.toLowerCase().includes('grain free')));
 
   // Puntos Club Patitas (1 punto por cada $1.000 CLP)
   const clubPoints = Math.max(1, Math.floor((totalPrice || 0) / 1000));
@@ -124,12 +127,15 @@ export default function ProductCard({ product, onSelectProduct: _onSelectProduct
         .find(Boolean);
       if (firstIngredient) return [firstIngredient];
     }
+    if (isNonFood) {
+      return [product.category || 'Higiene Felina'];
+    }
     const resolvedMainProtein = (isFlavorFamily && displayVariant?.mainProtein) || product.mainProtein;
     if (resolvedMainProtein) {
       return [resolvedMainProtein];
     }
     return [isGrainFree ? 'Proteína Animal' : 'Nutrición Completa'];
-  }, [isFlavorFamily, displayVariant?.ingredients, displayVariant?.mainProtein, product.ingredients, product.mainProtein, isGrainFree]);
+  }, [isFlavorFamily, displayVariant?.ingredients, displayVariant?.mainProtein, product.ingredients, product.mainProtein, product.category, isNonFood, isGrainFree]);
 
   // 3D Physical Perspective Tilt (60fps via CSS variables)
   const handleMouseMove = (e) => {
@@ -209,7 +215,7 @@ export default function ProductCard({ product, onSelectProduct: _onSelectProduct
         {/* Main Full-Bleed Product Image */}
         <img
           src={resolvedImg}
-          alt={`${product.name} - Alimento para ${isDog ? 'perros' : 'gatos'} en Puerto Varas, Patitas del Sur`}
+          alt={`${product.name} - ${isNonFood ? product.category || 'Cuidado' : 'Alimento'} para ${isDog ? 'perros' : 'gatos'} en Frutillar, Patitas del Sur`}
           loading="lazy"
           decoding="async"
           className={`relative z-[1] w-full h-full object-cover group-hover:scale-108 transition-transform duration-700 ease-out ${
@@ -242,7 +248,11 @@ export default function ProductCard({ product, onSelectProduct: _onSelectProduct
               <Stethoscope className="w-3 h-3 text-teal-300" />
               <span>Receta Vet</span>
             </span>
-          ) : product.proteinValue ? (
+          ) : isNonFood && product.badge ? (
+            <span className="px-2.5 py-1 rounded-full bg-white/90 backdrop-blur-md text-[#1D1D1F] text-[10.5px] font-extrabold shadow-sm">
+              ✨ {product.badge}
+            </span>
+          ) : !isNonFood && product.proteinValue ? (
             <span className="px-2.5 py-1 rounded-full bg-white/90 backdrop-blur-md text-[#1D1D1F] text-[10.5px] font-extrabold shadow-sm">
               🥩 {product.proteinValue}% Proteína
             </span>
