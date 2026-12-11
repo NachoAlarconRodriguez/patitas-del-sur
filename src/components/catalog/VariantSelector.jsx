@@ -254,7 +254,7 @@ export default function VariantSelector({
     if (!selectedFormat || selectedFormat === 'Estándar') return null;
     return (
       <div className="pt-0.5">
-        <span className="inline-block px-2 py-0.5 rounded-full bg-[#FAF8F4] border border-[#1D1D1F]/10 text-[10.5px] font-bold text-slate-600">
+        <span className="inline-block px-2.5 py-1 rounded-full bg-[#FAF8F4] border border-[#1D1D1F]/12 text-xs font-extrabold text-slate-700 leading-none">
           {selectedFormat}
         </span>
       </div>
@@ -280,7 +280,7 @@ export default function VariantSelector({
                 onSelectVariant?.(idx);
               }}
               aria-pressed={isSel}
-              className={`inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 rounded-full text-[10.5px] font-extrabold border transition-all cursor-pointer active:scale-95 ${
+              className={`inline-flex items-center gap-1.5 min-h-[32px] px-3 py-1 rounded-full text-xs font-extrabold border transition-all cursor-pointer active:scale-95 ${
                 isSel
                   ? 'bg-[#1D1D1F] text-[#F5BA13] border-[#1D1D1F] shadow-2xs'
                   : vOut
@@ -299,7 +299,7 @@ export default function VariantSelector({
               <span>{v.format}</span>
               {vQty > 0 && (
                 <span
-                  className={`ml-0.5 px-1 py-0.25 rounded-full text-[9px] font-black leading-none ${
+                  className={`ml-0.5 px-1.5 py-0.25 rounded-full text-[10px] font-black leading-none ${
                     isSel ? 'bg-[#F5BA13] text-[#1D1D1F]' : 'bg-[#1D1D1F] text-[#F5BA13]'
                   }`}
                 >
@@ -655,7 +655,7 @@ export default function VariantSelector({
         aria-haspopup="listbox"
         aria-expanded={isOpen}
         aria-label={`Cambiar ${isFlavorFamily ? 'sabor' : 'tamaño'}: ${activeVariant?.format || ''}. Hay ${variants.length} opciones`}
-        className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-xl border flex items-center justify-between gap-2 transition-all cursor-pointer active:scale-[0.99] ${
+        className={`w-full min-h-[38px] px-2.5 py-1.5 rounded-xl border flex items-center justify-between gap-1.5 transition-all cursor-pointer active:scale-[0.99] ${
           isOpen
             ? 'bg-white border-[#F5BA13] ring-2 ring-[#F5BA13]/25 shadow-xs'
             : activeIsOut
@@ -671,7 +671,7 @@ export default function VariantSelector({
             />
           )}
           <span
-            className={`text-[11.5px] font-extrabold truncate ${
+            className={`text-[12.5px] sm:text-xs font-extrabold truncate ${
               activeIsOut ? 'text-rose-700 line-through' : 'text-[#1D1D1F]'
             }`}
           >
@@ -680,8 +680,9 @@ export default function VariantSelector({
         </span>
 
         <span className="flex items-center gap-1 shrink-0">
-          <span className="px-1.5 py-0.5 rounded-md bg-[#FEF3C7] text-[#92400E] border border-[#F5BA13]/45 text-[10px] font-black leading-none whitespace-nowrap">
-            +{extraCount} {unitNoun}
+          <span className="px-1.5 py-0.5 rounded-md bg-[#FEF3C7] text-[#92400E] border border-[#F5BA13]/45 text-[11px] font-black leading-none whitespace-nowrap">
+            +{extraCount}
+            <span className="hidden sm:inline"> {unitNoun}</span>
           </span>
           <ChevronDown
             className={`w-3.5 h-3.5 transition-transform duration-200 ${
