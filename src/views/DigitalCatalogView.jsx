@@ -78,10 +78,9 @@ export default function DigitalCatalogView({
   const [freeShippingThreshold, setFreeShippingThreshold] = useState(25000);
   const [shareToast, setShareToast] = useState('');
 
-  // Cabecera compacta automática al scrollear en móvil (con histéresis anti-parpadeo)
-  const [isHeaderCondensed, setIsHeaderCondensed] = useState(false);
-  const lastScrollYRef = useRef(0);
-  const lastHeaderToggleRef = useRef(0);
+  // Referencias para salto suave al buscador/filtros (sin cambiar jamás la altura de la barra fija)
+  const [isFiltersOutOfView, setIsFiltersOutOfView] = useState(false);
+  const filtersSectionRef = useRef(null);
   const searchInputRef = useRef(null);
 
   // Filtros sincronizados con URL (?pet=perros|gatos, ?cat=..., ?marca=..., ?q=...)
@@ -232,62 +231,31 @@ export default function DigitalCatalogView({
 
   const needsPetSelection = !petFilter && !searchQuery.trim();
 
-  // Compactar cabecera sticky al bajar en móvil (y reabrir al subir o tocar "Buscar / Filtros")
+  // Detectar si el bloque de filtros salió de vista (solo cambia el estilo visual del botón Buscar, sin alterar nunca la altura sticky)
   useEffect(() => {
-    if (typeof window === 'undefined') return undefined;
-    if (needsPetSelection) {
-      setIsHeaderCondensed(false);
+    if (typeof window === 'undefined' || typeof IntersectionObserver === 'undefined') return undefined;
+    if (needsPetSelection || !filtersSectionRef.current) {
+      setIsFiltersOutOfView(false);
       return undefined;
     }
 
-    const handleScroll = () => {
-      // Solo compactar en pantallas móviles (< 768px) y nunca mientras el usuario escribe en el buscador
-      if (window.innerWidth >= 768) {
-        setIsHeaderCondensed(false);
-        return;
-      }
-      if (searchInputRef.current && document.activeElement === searchInputRef.current) {
-        return;
-      }
-
-      const currentY = Math.max(0, window.scrollY || 0);
-      const now = Date.now();
-      const delta = currentY - lastScrollYRef.current;
-
-      if (currentY <= 16) {
-        setIsHeaderCondensed(false);
-        lastScrollYRef.current = currentY;
-        return;
-      }
-
-      // Evitar parpadeos por cambio de altura sticky en iOS Safari
-      if (now - lastHeaderToggleRef.current < 280) {
-        lastScrollYRef.current = currentY;
-        return;
-      }
-
-      if (currentY > 110 && delta > 14) {
-        setIsHeaderCondensed((prev) => {
-          if (!prev) lastHeaderToggleRef.current = now;
-          return true;
-        });
-      } else if (delta < -26) {
-        setIsHeaderCondensed((prev) => {
-          if (prev) lastHeaderToggleRef.current = now;
-          return false;
-        });
-      }
-
-      lastScrollYRef.current = currentY;
-    };
-
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setIsFiltersOutOfView(!entry.isIntersecting);
+      },
+      { rootMargin: '-56px 0px 0px 0px', threshold: 0 }
+    );
+    observer.observe(filtersSectionRef.current);
+    return () => observer.disconnect();
   }, [needsPetSelection]);
 
-  const handleExpandHeaderFilters = () => {
-    lastHeaderToggleRef.current = Date.now();
-    setIsHeaderCondensed(false);
+  const handleJumpToFilters = () => {
+    if (filtersSectionRef.current) {
+      filtersSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    setTimeout(() => {
+      searchInputRef.current?.focus({ preventScroll: true });
+    }, 320);
   };
 
   // Productos filtrados por tipo de mascota (para derivar categorías y marcas reales)
@@ -520,239 +488,210 @@ export default function DigitalCatalogView({
       />
 
       {/* ================================================================= */}
-      {/* CABECERA COMPACTA STICKY (OPTIMIZADA PARA INSTAGRAM / WHATSAPP)   */}
+      {/* CABECERA SUPERIOR EN FLUJO NORMAL (SCROLLEA SUAVE SIN SALTOS)     */}
       {/* ================================================================= */}
-      <header className="sticky top-0 z-30 bg-[#FAF8F4]/95 backdrop-blur-md border-b border-[#1D1D1F]/10 shadow-[0_4px_18px_-10px_rgba(29,29,31,0.12)]">
-        <div
-          className={`max-w-4xl mx-auto px-3.5 sm:px-5 transition-all ${
-            isHeaderCondensed && !needsPetSelection ? 'py-2 md:pt-3 md:pb-2.5' : 'pt-3 pb-2.5'
-          } space-y-2`}
-        >
-          {/* Barra compacta exclusiva al scrollear hacia abajo en móvil (< 768px) */}
-          {isHeaderCondensed && !needsPetSelection && (
-            <div className="flex md:hidden items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
+      <header className="bg-[#FAF8F4]">
+        <div className="max-w-4xl mx-auto px-3.5 sm:px-5 pt-3 pb-2 space-y-2">
+          {/* Fila 1: Marca + Acciones discretas (Asesoría WhatsApp + Compartir) */}
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <img
                   src="/favicon.svg"
                   alt="Patitas del Sur"
-                  className="w-8 h-8 rounded-lg shrink-0 shadow-xs"
+                  className="w-9 h-9 rounded-xl shrink-0 shadow-xs"
                 />
-
-                <div
-                  className="flex-1 grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-white border border-[#1D1D1F]/12 shadow-2xs max-w-[210px]"
-                  role="group"
-                  aria-label="Cambiar mascota"
-                >
-                  {[
-                    { id: 'perros', label: 'Perros', emoji: '🐶' },
-                    { id: 'gatos', label: 'Gatos', emoji: '🐱' },
-                  ].map((tab) => {
-                    const isActive = petFilter === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        aria-pressed={isActive}
-                        onClick={() => handlePetChange(tab.id)}
-                        className={`h-8 px-2 rounded-lg flex items-center justify-center gap-1 text-xs font-black transition-all cursor-pointer active:scale-95 ${
-                          isActive
-                            ? 'bg-[#1D1D1F] text-[#F5BA13] shadow-xs'
-                            : 'text-slate-600 hover:text-[#1D1D1F]'
-                        }`}
-                      >
-                        <span className="text-sm leading-none" aria-hidden="true">
-                          {tab.emoji}
-                        </span>
-                        <span>{tab.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <h1 className="text-base sm:text-lg font-black text-[#1D1D1F] tracking-tight truncate leading-none">
+                  Patitas del Sur
+                  <span className="sr-only"> — Catálogo de Alimento para Perros y Gatos en Frutillar</span>
+                </h1>
               </div>
 
-              <button
-                type="button"
-                onClick={handleExpandHeaderFilters}
-                className={`relative h-9 px-3 rounded-xl border text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 transition-all cursor-pointer active:scale-95 ${
-                  hasActiveFilters
-                    ? 'bg-[#FEF3C7] border-[#F5BA13] text-[#78350F] shadow-2xs'
-                    : 'bg-white border-[#1D1D1F]/12 text-[#1D1D1F] shadow-2xs'
-                }`}
-                aria-label="Mostrar buscador y filtros"
-              >
-                <Search className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
-                <span>Filtros</span>
-                {hasActiveFilters && (
-                  <span
-                    className="w-2 h-2 rounded-full bg-[#D97706] shrink-0"
-                    aria-hidden="true"
-                  />
-                )}
-              </button>
+              {/* Botones discretos de WhatsApp y Compartir */}
+              <div className="flex items-center gap-1.5 shrink-0">
+                <a
+                  href={whatsappHelpUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/90 text-[11px] font-extrabold transition-colors active:scale-95"
+                  title="Consultar dudas por WhatsApp"
+                  aria-label="Asesoría por WhatsApp"
+                >
+                  <WhatsAppIcon className="w-4 h-4 shrink-0" />
+                  <span className="hidden xs:inline sm:inline">Asesoría</span>
+                </a>
+
+                <button
+                  type="button"
+                  onClick={handleShareCatalog}
+                  className="w-8 h-8 rounded-full bg-white hover:bg-[#FEF3C7] text-[#1D1D1F] border border-[#1D1D1F]/12 flex items-center justify-center transition-colors active:scale-95 cursor-pointer"
+                  title="Compartir enlace del catálogo"
+                  aria-label="Compartir enlace del catálogo"
+                >
+                  {shareToast ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-600 stroke-[3]" />
+                  ) : (
+                    <Share2 className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Próximo despacho disponible (ancho completo, sin recortes) */}
+            <div className="flex items-center gap-1.5 text-[11.5px] font-bold text-[#78350F] leading-snug">
+              <Clock className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
+              <span>{liveDispatchSummary.label}</span>
+            </div>
+          </div>
+
+          {/* Toast sutil de enlace copiado */}
+          {shareToast && (
+            <div className="px-3 py-1.5 rounded-xl bg-[#1D1D1F] text-[#F5BA13] text-[11px] font-bold flex items-center justify-center gap-1.5 animate-in fade-in duration-150">
+              <Check className="w-3.5 h-3.5" />
+              <span>{shareToast}</span>
             </div>
           )}
 
-          {/* Cabecera completa (siempre visible en desktop; en móvil visible cuando no está compactada) */}
-          <div
-            className={`space-y-2 ${
-              isHeaderCondensed && !needsPetSelection ? 'hidden md:block' : 'block'
-            }`}
-          >
-            {/* Fila 1: Marca + Acciones discretas (Asesoría WhatsApp + Compartir) */}
-            <div className="space-y-1">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <img
-                    src="/favicon.svg"
-                    alt="Patitas del Sur"
-                    className="w-9 h-9 rounded-xl shrink-0 shadow-xs"
-                  />
-                  <h1 className="text-base sm:text-lg font-black text-[#1D1D1F] tracking-tight truncate leading-none">
-                    Patitas del Sur
-                    <span className="sr-only"> — Catálogo de Alimento para Perros y Gatos en Frutillar</span>
-                  </h1>
-                </div>
-
-                {/* Botones discretos de WhatsApp y Compartir */}
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <a
-                    href={whatsappHelpUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/90 text-[11px] font-extrabold transition-colors active:scale-95"
-                    title="Consultar dudas por WhatsApp"
-                    aria-label="Asesoría por WhatsApp"
-                  >
-                    <WhatsAppIcon className="w-4 h-4 shrink-0" />
-                    <span className="hidden xs:inline sm:inline">Asesoría</span>
-                  </a>
-
+          {/* Bienvenida: bloques cuadrados grandes solo antes de elegir mascota */}
+          {needsPetSelection && (
+            <div className="flex items-center justify-center gap-3 pt-1.5 pb-1" role="group" aria-label="Seleccionar mascota">
+              {[
+                { id: 'perros', label: 'Perros', emoji: '🐶' },
+                { id: 'gatos', label: 'Gatos', emoji: '🐱' },
+              ].map((tab) => {
+                const isActive = petFilter === tab.id;
+                return (
                   <button
+                    key={tab.id}
                     type="button"
-                    onClick={handleShareCatalog}
-                    className="w-8 h-8 rounded-full bg-white hover:bg-[#FEF3C7] text-[#1D1D1F] border border-[#1D1D1F]/12 flex items-center justify-center transition-colors active:scale-95 cursor-pointer"
-                    title="Compartir enlace del catálogo"
-                    aria-label="Compartir enlace del catálogo"
+                    aria-pressed={isActive}
+                    onClick={() => handlePetChange(tab.id)}
+                    className="w-[92px] h-[92px] sm:w-[96px] sm:h-[96px] rounded-2xl bg-white text-[#1D1D1F] border-2 border-[#F5BA13]/75 hover:border-[#F5BA13] hover:bg-[#FEF3C7]/45 shadow-sm flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95"
                   >
-                    {shareToast ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-600 stroke-[3]" />
-                    ) : (
-                      <Share2 className="w-3.5 h-3.5" />
-                    )}
+                    <span className="text-[30px] sm:text-[32px] leading-none" aria-hidden="true">
+                      {tab.emoji}
+                    </span>
+                    <span className="text-[13px] font-black tracking-tight leading-none">
+                      {tab.label}
+                    </span>
                   </button>
-                </div>
-              </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </header>
 
-              {/* Próximo despacho disponible (ancho completo, sin recortes) */}
-              <div className="flex items-center gap-1.5 text-[11.5px] font-bold text-[#78350F] leading-snug">
-                <Clock className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
-                <span>{liveDispatchSummary.label}</span>
-              </div>
+      {/* ================================================================= */}
+      {/* BARRA STICKY DE ALTURA CONSTANTE (~54px · 0px LAYOUT SHIFT)       */}
+      {/* ================================================================= */}
+      {!needsPetSelection && (
+        <nav
+          aria-label="Navegación rápida del catálogo"
+          className="sticky top-0 z-30 bg-[#FAF8F4]/95 backdrop-blur-md border-y border-[#1D1D1F]/10 shadow-[0_4px_16px_-10px_rgba(29,29,31,0.14)]"
+        >
+          <div className="max-w-4xl mx-auto px-3.5 sm:px-5 py-2 flex items-center justify-between gap-2">
+            <div
+              className="flex-1 sm:flex-none sm:w-64 grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-white border border-[#1D1D1F]/12 shadow-2xs"
+              role="group"
+              aria-label="Seleccionar mascota"
+            >
+              {[
+                { id: 'perros', label: 'Perros', emoji: '🐶' },
+                { id: 'gatos', label: 'Gatos', emoji: '🐱' },
+              ].map((tab) => {
+                const isActive = petFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => handlePetChange(tab.id)}
+                    className={`h-9 px-2.5 rounded-lg flex items-center justify-center gap-1.5 text-[13px] font-black transition-all cursor-pointer active:scale-95 ${
+                      isActive
+                        ? 'bg-[#1D1D1F] text-[#F5BA13] shadow-xs'
+                        : 'text-[#1D1D1F]/70 hover:text-[#1D1D1F] hover:bg-[#FAF8F4]'
+                    }`}
+                  >
+                    <span className="text-base leading-none" aria-hidden="true">
+                      {tab.emoji}
+                    </span>
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
             </div>
 
-            {/* Toast sutil de enlace copiado */}
-            {shareToast && (
-              <div className="px-3 py-1.5 rounded-xl bg-[#1D1D1F] text-[#F5BA13] text-[11px] font-bold flex items-center justify-center gap-1.5 animate-in fade-in duration-150">
-                <Check className="w-3.5 h-3.5" />
-                <span>{shareToast}</span>
-              </div>
-            )}
+            <button
+              type="button"
+              onClick={handleJumpToFilters}
+              className={`h-10 px-3 rounded-xl border text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 transition-all cursor-pointer active:scale-95 ${
+                hasActiveFilters
+                  ? 'bg-[#FEF3C7] border-[#F5BA13] text-[#78350F] shadow-2xs'
+                  : isFiltersOutOfView
+                    ? 'bg-[#1D1D1F] border-[#1D1D1F] text-[#F5BA13] shadow-xs'
+                    : 'bg-white border-[#1D1D1F]/12 text-[#1D1D1F] hover:border-[#F5BA13] shadow-2xs'
+              }`}
+              aria-label="Ir al buscador y filtros"
+            >
+              <Search
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  isFiltersOutOfView && !hasActiveFilters ? 'text-[#F5BA13]' : 'text-[#D97706]'
+                }`}
+              />
+              <span>{hasActiveFilters ? 'Filtros' : 'Buscar'}</span>
+              {hasActiveFilters && (
+                <span className="w-2 h-2 rounded-full bg-[#D97706] shrink-0" aria-hidden="true" />
+              )}
+            </button>
+          </div>
+        </nav>
+      )}
 
-            {/* Fila 2: Selector de Mascota (cuadrados grandes al inicio; switch horizontal compacto en el catálogo) */}
-            {needsPetSelection ? (
-              <div className="flex items-center justify-center gap-3 pt-1" role="group" aria-label="Seleccionar mascota">
-                {[
-                  { id: 'perros', label: 'Perros', emoji: '🐶' },
-                  { id: 'gatos', label: 'Gatos', emoji: '🐱' },
-                ].map((tab) => {
-                  const isActive = petFilter === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      aria-pressed={isActive}
-                      onClick={() => handlePetChange(tab.id)}
-                      className="w-[92px] h-[92px] sm:w-[96px] sm:h-[96px] rounded-2xl bg-white text-[#1D1D1F] border-2 border-[#F5BA13]/75 hover:border-[#F5BA13] hover:bg-[#FEF3C7]/45 shadow-sm flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95"
-                    >
-                      <span className="text-[30px] sm:text-[32px] leading-none" aria-hidden="true">
-                        {tab.emoji}
-                      </span>
-                      <span className="text-[13px] font-black tracking-tight leading-none">
-                        {tab.label}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <div
-                className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-white border border-[#1D1D1F]/12 shadow-2xs sm:max-w-xs sm:mx-auto"
-                role="group"
-                aria-label="Seleccionar mascota"
-              >
-                {[
-                  { id: 'perros', label: 'Perros', emoji: '🐶' },
-                  { id: 'gatos', label: 'Gatos', emoji: '🐱' },
-                ].map((tab) => {
-                  const isActive = petFilter === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      aria-pressed={isActive}
-                      onClick={() => handlePetChange(tab.id)}
-                      className={`h-9 px-3 rounded-xl flex items-center justify-center gap-1.5 text-[13px] font-black transition-all cursor-pointer active:scale-95 ${
-                        isActive
-                          ? 'bg-[#1D1D1F] text-[#F5BA13] shadow-xs'
-                          : 'text-[#1D1D1F]/70 hover:text-[#1D1D1F] hover:bg-[#FAF8F4]'
-                      }`}
-                    >
-                      <span className="text-base leading-none" aria-hidden="true">
-                        {tab.emoji}
-                      </span>
-                      <span>{tab.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+      {/* ================================================================= */}
+      {/* FILTROS EN FLUJO NATURAL (SCROLLEAN 1:1 CON EL DEDO SIN QUIEBRES) */}
+      {/* ================================================================= */}
+      {!needsPetSelection && (
+        <section
+          ref={filtersSectionRef}
+          aria-label="Buscador y filtros del catálogo"
+          className="scroll-mt-16 bg-[#FAF8F4] border-b border-[#1D1D1F]/8"
+        >
+          <div className="max-w-4xl mx-auto px-3.5 sm:px-5 py-2.5 space-y-2.5">
+            {/* Buscador Instantáneo */}
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                ref={searchInputRef}
+                type="search"
+                inputMode="search"
+                enterKeyHint="search"
+                value={searchQuery}
+                onChange={(e) => handleSearchChange(e.target.value)}
+                placeholder={
+                  petFilter === 'perros'
+                    ? 'Buscar marca, alimento o snack...'
+                    : petFilter === 'gatos'
+                      ? 'Buscar alimento, arena o snack...'
+                      : 'Buscar marca, alimento o snack...'
+                }
+                className="w-full pl-10 pr-9 py-2.5 rounded-2xl bg-white border border-[#1D1D1F]/12 focus:border-[#F5BA13] focus:ring-2 focus:ring-[#F5BA13]/25 text-[16px] sm:text-sm font-medium text-[#1D1D1F] placeholder:text-slate-400 outline-none shadow-2xs transition-all"
+                aria-label="Buscar productos en el catálogo digital"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => handleSearchChange('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
+                  aria-label="Limpiar búsqueda"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
 
-            {/* Fila 3: Buscador Instantáneo (visible una vez elegida la mascota o con búsqueda activa) */}
-            {!needsPetSelection && (
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  ref={searchInputRef}
-                  type="search"
-                  inputMode="search"
-                  enterKeyHint="search"
-                  value={searchQuery}
-                  onChange={(e) => handleSearchChange(e.target.value)}
-                  placeholder={
-                    petFilter === 'perros'
-                      ? 'Buscar marca, alimento o snack...'
-                      : petFilter === 'gatos'
-                        ? 'Buscar alimento, arena o snack...'
-                        : 'Buscar marca, alimento o snack...'
-                  }
-                  className="w-full pl-10 pr-9 py-2 rounded-2xl bg-white border border-[#1D1D1F]/12 focus:border-[#F5BA13] focus:ring-2 focus:ring-[#F5BA13]/25 text-[16px] sm:text-sm font-medium text-[#1D1D1F] placeholder:text-slate-400 outline-none shadow-2xs transition-all"
-                  aria-label="Buscar productos en el catálogo digital"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => handleSearchChange('')}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
-                    aria-label="Limpiar búsqueda"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            )}
-
-            {/* Fila 4: Chips deslizables de Categorías */}
-            {!needsPetSelection && availableCategories.length > 2 && (
+            {/* Chips deslizables de Categorías */}
+            {availableCategories.length > 2 && (
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 -mx-3.5 px-3.5 sm:mx-0 sm:px-0">
                 {availableCategories.map((cat) => {
                   const isActive = categoryFilter === cat;
@@ -774,8 +713,8 @@ export default function DigitalCatalogView({
               </div>
             )}
 
-            {/* Fila 5: Selector desplegable de Marca */}
-            {!needsPetSelection && brandDropdownOptions.length > 2 && (
+            {/* Selector desplegable de Marca */}
+            {brandDropdownOptions.length > 2 && (
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider shrink-0 flex items-center gap-1.5">
                   <SlidersHorizontal className="w-3.5 h-3.5 text-[#D97706]" />
@@ -813,8 +752,8 @@ export default function DigitalCatalogView({
               </div>
             )}
           </div>
-        </div>
-      </header>
+        </section>
+      )}
 
       {/* ================================================================= */}
       {/* CONTENIDO PRINCIPAL: LISTA COMPACTA DE PRODUCTOS                  */}

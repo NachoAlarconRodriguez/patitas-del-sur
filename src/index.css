@@ -5039,11 +5039,17 @@ dialog::backdrop {
     overscroll-behavior-y: none;
   }
 
-  /* Evitar auto-zoom de Safari / iOS PWA al enfocar cualquier campo de texto */
+  /* Evitar auto-zoom de Safari / iOS PWA al enfocar campos estándar */
   .finset-admin input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
   .finset-admin select,
   .finset-admin textarea {
     font-size: 16px !important;
+  }
+
+  /* Modales accesibles a pantalla completa: tipografía de entrada 18px para lectura cómoda */
+  .finset-admin [data-fullscreen-modal="true"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  .finset-admin [data-fullscreen-modal="true"] textarea {
+    font-size: 18px !important;
   }
 
   .finset-admin h1,
@@ -5061,15 +5067,15 @@ dialog::backdrop {
     box-shadow: 0 2px 12px rgba(0, 0, 0, 0.035), 0 0 1px rgba(0, 0, 0, 0.04) !important;
   }
 
-  /* Native iOS Bottom Sheet Presentation for Dialog Modals on Mobile (excluye drawers laterales) */
-  .finset-admin .fixed.inset-0:not([data-drawer="true"]) {
+  /* Native iOS Bottom Sheet Presentation for Dialog Modals on Mobile (excluye drawers laterales y modales fullscreen) */
+  .finset-admin .fixed.inset-0:not([data-drawer="true"]):not([data-fullscreen-modal="true"]) {
     align-items: flex-end !important;
     padding: 0 !important;
   }
 
-  .finset-admin .fixed.inset-0:not([data-drawer="true"]) > div[class*="rounded-2xl"],
-  .finset-admin .fixed.inset-0:not([data-drawer="true"]) > div[class*="rounded-3xl"],
-  .finset-admin .fixed.inset-0:not([data-drawer="true"]) > div[class*="rounded-["] {
+  .finset-admin .fixed.inset-0:not([data-drawer="true"]):not([data-fullscreen-modal="true"]) > div[class*="rounded-2xl"],
+  .finset-admin .fixed.inset-0:not([data-drawer="true"]):not([data-fullscreen-modal="true"]) > div[class*="rounded-3xl"],
+  .finset-admin .fixed.inset-0:not([data-drawer="true"]):not([data-fullscreen-modal="true"]) > div[class*="rounded-["] {
     width: 100% !important;
     max-width: 100% !important;
     max-height: 92dvh !important;
@@ -5084,9 +5090,9 @@ dialog::backdrop {
   }
 
   /* Native iOS Sheet Grabber Pill (36x5pt) */
-  .finset-admin .fixed.inset-0:not([data-drawer="true"]) > div[class*="rounded-2xl"]::before,
-  .finset-admin .fixed.inset-0:not([data-drawer="true"]) > div[class*="rounded-3xl"]::before,
-  .finset-admin .fixed.inset-0:not([data-drawer="true"]) > div[class*="rounded-["]::before {
+  .finset-admin .fixed.inset-0:not([data-drawer="true"]):not([data-fullscreen-modal="true"]) > div[class*="rounded-2xl"]::before,
+  .finset-admin .fixed.inset-0:not([data-drawer="true"]):not([data-fullscreen-modal="true"]) > div[class*="rounded-3xl"]::before,
+  .finset-admin .fixed.inset-0:not([data-drawer="true"]):not([data-fullscreen-modal="true"]) > div[class*="rounded-["]::before {
     content: "";
     display: block;
     width: 36px;
@@ -5114,9 +5120,9 @@ dialog::backdrop {
     transform: none !important;
   }
   @media (max-width: 767px) {
-    .finset-admin .fixed.inset-0:not([data-drawer="true"]) > div[class*="rounded-2xl"],
-    .finset-admin .fixed.inset-0:not([data-drawer="true"]) > div[class*="rounded-3xl"],
-    .finset-admin .fixed.inset-0:not([data-drawer="true"]) > div[class*="rounded-["] {
+    .finset-admin .fixed.inset-0:not([data-drawer="true"]):not([data-fullscreen-modal="true"]) > div[class*="rounded-2xl"],
+    .finset-admin .fixed.inset-0:not([data-drawer="true"]):not([data-fullscreen-modal="true"]) > div[class*="rounded-3xl"],
+    .finset-admin .fixed.inset-0:not([data-drawer="true"]):not([data-fullscreen-modal="true"]) > div[class*="rounded-["] {
       animation: none !important;
     }
   }
