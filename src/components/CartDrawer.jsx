@@ -62,6 +62,7 @@ import { COMPANY_INFO } from '../constants';
 import { formatCLP } from '../utils/formatters';
 import CartScheduleStep from './cart/CartScheduleStep';
 import CartSuccessStep from './cart/CartSuccessStep';
+import { ChristmasTopGarland } from './catalog/CatalogChristmasDecor';
 
 // Helper para resolver imágenes de productos en el carrito y recomendaciones
 const resolveProductImage = (prod) => {
@@ -133,6 +134,7 @@ export default function CartDrawer({
   onAddToCart,
   orderSourceLabel = '',
   fullScreen = false,
+  isChristmas = false,
 }) {
   const navigate = useNavigate();
 
@@ -2110,14 +2112,25 @@ Asunto: Pedido ${completedOrder?.id}`;
           {/* ========================================================= */}
           {/* HEADER: Dinámico según el paso                            */}
           {/* ========================================================= */}
-          <div className="shrink-0 border-b border-[#1D1D1F]/8 bg-[#FAF8F4]">
+          <div
+            className={`shrink-0 border-b ${
+              isChristmas
+                ? 'border-[#F5BA13]/40 bg-gradient-to-r from-[#14532D] via-[#166534] to-[#14532D] text-white'
+                : 'border-[#1D1D1F]/8 bg-[#FAF8F4]'
+            }`}
+          >
+            {isChristmas && <ChristmasTopGarland className="h-4 sm:h-5 bg-[#FAF8F4]" />}
             <div className="p-4 sm:p-5 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 {(fullScreen && step === 'cart') && (
                   <button
                     type="button"
                     onClick={onClose}
-                    className="p-1.5 rounded-xl hover:bg-[#FEF3C7] text-[#1D1D1F] transition-colors mr-1 cursor-pointer"
+                    className={`p-1.5 rounded-xl transition-colors mr-1 cursor-pointer ${
+                      isChristmas
+                        ? 'hover:bg-white/15 text-white hover:text-[#FDE68A]'
+                        : 'hover:bg-[#FEF3C7] text-[#1D1D1F]'
+                    }`}
                     title="Volver al catálogo"
                     aria-label="Volver al catálogo"
                   >
@@ -2134,7 +2147,11 @@ Asunto: Pedido ${completedOrder?.id}`;
                       else if (step === 'schedule') setStep('shipping');
                       else if (step === 'payment') setStep('schedule');
                     }}
-                    className="p-1.5 rounded-xl hover:bg-[#FEF3C7] text-[#1D1D1F] transition-colors mr-1 cursor-pointer"
+                    className={`p-1.5 rounded-xl transition-colors mr-1 cursor-pointer ${
+                      isChristmas
+                        ? 'hover:bg-white/15 text-white hover:text-[#FDE68A]'
+                        : 'hover:bg-[#FEF3C7] text-[#1D1D1F]'
+                    }`}
                     title={
                       step === 'shipping'
                         ? 'Volver al carrito'
@@ -2149,14 +2166,14 @@ Asunto: Pedido ${completedOrder?.id}`;
                 )}
 
                 {step === 'schedule' ? (
-                  <Truck className="w-5 h-5 text-[#D97706]" />
+                  <Truck className={`w-5 h-5 ${isChristmas ? 'text-[#FDE68A]' : 'text-[#D97706]'}`} />
                 ) : step === 'payment' ? (
-                  <CreditCard className="w-5 h-5 text-[#D97706]" />
+                  <CreditCard className={`w-5 h-5 ${isChristmas ? 'text-[#FDE68A]' : 'text-[#D97706]'}`} />
                 ) : (
-                  <ShoppingBag className="w-5 h-5 text-[#D97706]" />
+                  <ShoppingBag className={`w-5 h-5 ${isChristmas ? 'text-[#FDE68A]' : 'text-[#D97706]'}`} />
                 )}
 
-                <h2 className="text-lg sm:text-xl font-black text-[#1D1D1F]">
+                <h2 className={`text-lg sm:text-xl font-black ${isChristmas ? 'text-white' : 'text-[#1D1D1F]'}`}>
                   {step === 'cart' && 'Tu Carrito'}
                   {step === 'shipping' && 'Datos y Dirección'}
                   {step === 'schedule' && 'Agenda de Despacho'}
@@ -2165,7 +2182,13 @@ Asunto: Pedido ${completedOrder?.id}`;
                 </h2>
 
                 {step === 'cart' && (
-                  <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] border border-[#F5BA13]/40">
+                  <span
+                    className={`text-xs font-extrabold px-2.5 py-0.5 rounded-full border ${
+                      isChristmas
+                        ? 'bg-[#B91C1C] text-white border-[#FDE68A]/40'
+                        : 'bg-[#FEF3C7] text-[#92400E] border-[#F5BA13]/40'
+                    }`}
+                  >
                     {cartItems.length} {cartItems.length === 1 ? 'item' : 'items'}
                   </span>
                 )}
@@ -2174,7 +2197,11 @@ Asunto: Pedido ${completedOrder?.id}`;
               <button
                 type="button"
                 onClick={step === 'success' ? handleCloseAndFinish : onClose}
-                className="p-2 rounded-full text-slate-500 hover:bg-[#FEF3C7] hover:text-[#1D1D1F] transition-all cursor-pointer min-w-[40px] min-h-[40px] flex items-center justify-center"
+                className={`p-2 rounded-full transition-all cursor-pointer min-w-[40px] min-h-[40px] flex items-center justify-center ${
+                  isChristmas
+                    ? 'text-white/85 hover:bg-white/15 hover:text-[#FDE68A]'
+                    : 'text-slate-500 hover:bg-[#FEF3C7] hover:text-[#1D1D1F]'
+                }`}
                 aria-label="Cerrar carrito"
               >
                 <X className="w-5 h-5" />
@@ -2207,20 +2234,32 @@ Asunto: Pedido ${completedOrder?.id}`;
                           setStep(s.key);
                         }}
                         className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl text-[11px] font-extrabold transition-all border ${
-                          isCurrent
-                            ? 'bg-[#1D1D1F] text-[#F5BA13] border-[#1D1D1F] shadow-2xs'
-                            : isCompleted
-                              ? 'bg-[#FEF3C7] text-[#78350F] border-[#F5BA13]/50 hover:bg-[#FDE68A] cursor-pointer'
-                              : 'bg-white/70 text-slate-400 border-slate-200/80 cursor-default'
+                          isChristmas
+                            ? isCurrent
+                              ? 'bg-[#B91C1C] text-white border-[#FDE68A]/50 shadow-2xs'
+                              : isCompleted
+                                ? 'bg-white/15 text-[#FDE68A] border-[#FDE68A]/35 hover:bg-white/25 cursor-pointer'
+                                : 'bg-white/5 text-white/55 border-white/15 cursor-default'
+                            : isCurrent
+                              ? 'bg-[#1D1D1F] text-[#F5BA13] border-[#1D1D1F] shadow-2xs'
+                              : isCompleted
+                                ? 'bg-[#FEF3C7] text-[#78350F] border-[#F5BA13]/50 hover:bg-[#FDE68A] cursor-pointer'
+                                : 'bg-white/70 text-slate-400 border-slate-200/80 cursor-default'
                         }`}
                       >
                         <span
                           className={`w-4 h-4 rounded-full text-[10px] font-black flex items-center justify-center shrink-0 ${
-                            isCurrent
-                              ? 'bg-[#F5BA13] text-[#1D1D1F]'
-                              : isCompleted
-                                ? 'bg-[#1D1D1F] text-[#F5BA13]'
-                                : 'bg-slate-200 text-slate-500'
+                            isChristmas
+                              ? isCurrent
+                                ? 'bg-[#FDE68A] text-[#14532D]'
+                                : isCompleted
+                                  ? 'bg-[#FDE68A] text-[#14532D]'
+                                  : 'bg-white/15 text-white/70'
+                              : isCurrent
+                                ? 'bg-[#F5BA13] text-[#1D1D1F]'
+                                : isCompleted
+                                  ? 'bg-[#1D1D1F] text-[#F5BA13]'
+                                  : 'bg-slate-200 text-slate-500'
                           }`}
                         >
                           {isCompleted ? <Check className="w-2.5 h-2.5 stroke-[3.5]" /> : s.num}
@@ -2246,26 +2285,48 @@ Asunto: Pedido ${completedOrder?.id}`;
                   <div
                     className={`shrink-0 px-5 sm:px-6 py-3 border-b transition-colors duration-300 ${
                       isFreeShippingUnlocked
-                        ? 'bg-emerald-50 border-emerald-200'
-                        : 'bg-[#F5BA13]/10 border-[#F5BA13]/15'
+                        ? isChristmas
+                          ? 'bg-[#F0FDF4] border-[#15803D]/25'
+                          : 'bg-emerald-50 border-emerald-200'
+                        : isChristmas
+                          ? 'bg-[#F5EFE4] border-[#14532D]/15'
+                          : 'bg-[#F5BA13]/10 border-[#F5BA13]/15'
                     }`}
                   >
                     <div
                       className={`flex items-center justify-between text-xs font-bold mb-1.5 transition-colors duration-300 ${
-                        isFreeShippingUnlocked ? 'text-emerald-800' : 'text-slate-700'
+                        isFreeShippingUnlocked
+                          ? isChristmas
+                            ? 'text-[#14532D]'
+                            : 'text-emerald-800'
+                          : isChristmas
+                            ? 'text-[#14532D]'
+                            : 'text-slate-700'
                       }`}
                     >
                       <span className="flex items-center gap-1.5">
                         {isFreeShippingUnlocked ? (
                           <Check className="w-3.5 h-3.5 text-emerald-600 stroke-[3] shrink-0" />
                         ) : (
-                          <Truck className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
+                          <Truck
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              isChristmas ? 'text-[#B91C1C]' : 'text-[#D97706]'
+                            }`}
+                          />
                         )}
                         {isFreeShippingUnlocked
                           ? '¡Envío Gratis desbloqueado!'
                           : `Te faltan ${formatCLP(freeShippingThreshold - subtotal)} para Envío Gratis`}
                       </span>
-                      <span className={isFreeShippingUnlocked ? 'text-emerald-700 font-extrabold' : ''}>
+                      <span
+                        className={
+                          isFreeShippingUnlocked
+                            ? 'text-emerald-700 font-extrabold'
+                            : isChristmas
+                              ? 'text-[#B91C1C] font-extrabold'
+                              : ''
+                        }
+                      >
                         {Math.round(progressToFreeShipping)}%
                       </span>
                     </div>
@@ -2277,8 +2338,12 @@ Asunto: Pedido ${completedOrder?.id}`;
                       <div
                         className={`h-full transition-all duration-500 ${
                           isFreeShippingUnlocked
-                            ? 'bg-gradient-to-r from-emerald-500 to-emerald-600'
-                            : 'bg-gradient-to-r from-[#F5BA13] to-[#D97706]'
+                            ? isChristmas
+                              ? 'bg-gradient-to-r from-[#15803D] to-[#14532D]'
+                              : 'bg-gradient-to-r from-emerald-500 to-emerald-600'
+                            : isChristmas
+                              ? 'bg-gradient-to-r from-[#B91C1C] to-[#F5BA13]'
+                              : 'bg-gradient-to-r from-[#F5BA13] to-[#D97706]'
                         }`}
                         style={{ width: `${progressToFreeShipping}%` }}
                       />
@@ -2291,13 +2356,23 @@ Asunto: Pedido ${completedOrder?.id}`;
               <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-3">
                 {cartItems.length === 0 ? (
                   <div className="h-full flex flex-col items-center justify-center text-center text-slate-400 space-y-3 py-12">
-                    <div className="p-4 rounded-full bg-slate-100">
-                      <ShoppingBag className="w-10 h-10 text-slate-300" />
+                    <div
+                      className={`p-4 rounded-full ${
+                        isChristmas ? 'bg-[#FEF2F2] text-[#B91C1C]' : 'bg-slate-100'
+                      }`}
+                    >
+                      <ShoppingBag
+                        className={`w-10 h-10 ${isChristmas ? 'text-[#B91C1C]/65' : 'text-slate-300'}`}
+                      />
                     </div>
                     <p className="text-sm font-semibold">Tu carrito está vacío por ahora</p>
                     <button
                       onClick={onClose}
-                      className="px-6 py-2.5 rounded-full bg-[#F5BA13] text-[#1D1D1F] text-white text-xs font-extrabold hover:bg-[#10B981] transition-colors shadow-md cursor-pointer"
+                      className={`px-6 py-2.5 rounded-full text-xs font-extrabold transition-colors shadow-md cursor-pointer ${
+                        isChristmas
+                          ? 'bg-[#B91C1C] hover:bg-[#991B1B] text-white'
+                          : 'bg-[#F5BA13] text-[#1D1D1F] text-white hover:bg-[#10B981]'
+                      }`}
                     >
                       Ir a Explorar Catálogo
                     </button>
@@ -2519,7 +2594,13 @@ Asunto: Pedido ${completedOrder?.id}`;
                                       </h5>
                                       <div className="flex items-center gap-1.5 text-[10px] text-slate-500 font-medium mt-0.5">
                                         {formatText && (
-                                          <span className="text-[#D97706] font-bold bg-teal-50 px-1 rounded">
+                                          <span
+                                            className={`font-bold px-1 rounded ${
+                                              isChristmas
+                                                ? 'text-[#14532D] bg-[#F0FDF4]'
+                                                : 'text-[#D97706] bg-teal-50'
+                                            }`}
+                                          >
                                             {formatText}
                                           </span>
                                         )}
@@ -2540,6 +2621,8 @@ Asunto: Pedido ${completedOrder?.id}`;
                                       ? 'bg-emerald-600 text-white shadow-xs'
                                       : isMaxInCart
                                       ? 'bg-slate-100 text-slate-400 cursor-not-allowed text-[11px]'
+                                      : isChristmas
+                                      ? 'bg-[#14532D] hover:bg-[#B91C1C] text-white shadow-2xs hover:shadow-xs'
                                       : 'bg-slate-900 hover:bg-[#F5BA13] text-[#1D1D1F] text-white shadow-2xs hover:shadow-xs'
                                   }`}
                                   title={isMaxInCart ? 'Stock máximo ya en tu carrito' : 'Agregar 1 unidad a tu carrito'}
@@ -2739,7 +2822,9 @@ Asunto: Pedido ${completedOrder?.id}`;
                     className={`w-full py-3.5 sm:py-4 rounded-2xl font-black text-sm flex items-center justify-center gap-2 transition-all ${
                       hasOutOfStockItems
                         ? 'bg-rose-100 text-rose-700 border border-rose-300 shadow-none cursor-not-allowed opacity-90'
-                        : 'bg-[#F5BA13] hover:bg-[#D97706] text-[#1D1D1F] hover:text-white shadow-xl shadow-[#F5BA13]/30 font-black active:scale-95 cursor-pointer'
+                        : isChristmas
+                          ? 'bg-[#B91C1C] hover:bg-[#991B1B] text-white shadow-xl shadow-[#B91C1C]/30 font-black active:scale-95 cursor-pointer'
+                          : 'bg-[#F5BA13] hover:bg-[#D97706] text-[#1D1D1F] hover:text-white shadow-xl shadow-[#F5BA13]/30 font-black active:scale-95 cursor-pointer'
                     }`}
                   >
                     {hasOutOfStockItems ? (
@@ -3148,7 +3233,9 @@ Asunto: Pedido ${completedOrder?.id}`;
                     className={`w-full py-4 rounded-2xl font-black text-sm flex items-center justify-center gap-2 transition-all ${
                       hasOutOfStockItems
                         ? 'bg-rose-100 text-rose-700 border border-rose-300 cursor-not-allowed shadow-none opacity-90'
-                        : 'bg-[#F5BA13] hover:bg-[#D97706] text-[#1D1D1F] hover:text-white shadow-xl shadow-[#F5BA13]/30 active:scale-95 cursor-pointer'
+                        : isChristmas
+                          ? 'bg-[#B91C1C] hover:bg-[#991B1B] text-white shadow-xl shadow-[#B91C1C]/30 active:scale-95 cursor-pointer'
+                          : 'bg-[#F5BA13] hover:bg-[#D97706] text-[#1D1D1F] hover:text-white shadow-xl shadow-[#F5BA13]/30 active:scale-95 cursor-pointer'
                     }`}
                   >
                     <span>ELEGIR DÍA Y HORARIO</span>
@@ -3202,6 +3289,7 @@ Asunto: Pedido ${completedOrder?.id}`;
                   setStep('shipping');
                 }}
                 onContinueToPayment={handleProceedToPayment}
+                isChristmas={isChristmas}
               />
             </div>
           )}
@@ -3427,7 +3515,9 @@ Asunto: Pedido ${completedOrder?.id}`;
                         ? 'bg-rose-100 text-rose-700 border border-rose-300 cursor-not-allowed shadow-none opacity-90'
                         : paymentType === 'anticipado'
                           ? 'bg-[#009EE3] hover:bg-[#008AD0] text-white shadow-xl shadow-[#009EE3]/30 active:scale-95 cursor-pointer disabled:opacity-50'
-                          : 'bg-[#F5BA13] hover:bg-[#D97706] text-[#1D1D1F] hover:text-white shadow-xl shadow-[#F5BA13]/30 active:scale-95 cursor-pointer disabled:opacity-50'
+                          : isChristmas
+                            ? 'bg-[#B91C1C] hover:bg-[#991B1B] text-white shadow-xl shadow-[#B91C1C]/30 active:scale-95 cursor-pointer disabled:opacity-50'
+                            : 'bg-[#F5BA13] hover:bg-[#D97706] text-[#1D1D1F] hover:text-white shadow-xl shadow-[#F5BA13]/30 active:scale-95 cursor-pointer disabled:opacity-50'
                     }`}
                   >
                     {isSubmitting ? (

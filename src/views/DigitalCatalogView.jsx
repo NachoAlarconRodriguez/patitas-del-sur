@@ -30,6 +30,12 @@ import {
   evaluateSmartDeliverySchedule,
 } from '../services/dispatchService';
 import { formatCLP } from '../utils/formatters';
+import { isChristmasThemeActive } from '../config/seasonalTheme';
+import {
+  ChristmasTopGarland,
+  LogoSantaHatOverlay,
+  ChristmasCatalogBanner,
+} from '../components/catalog/CatalogChristmasDecor';
 
 const normalizeText = (value) =>
   String(value || '')
@@ -72,6 +78,9 @@ export default function DigitalCatalogView({
   );
   const [isLoading, setIsLoading] = useState(!cachedProducts || cachedProducts.length === 0);
   const [hiddenProducts, setHiddenProducts] = useState(getHiddenProductIdentifiers);
+
+  // Tema estacional (Navidad) controlado por flag central en src/config/seasonalTheme.js
+  const isChristmas = isChristmasThemeActive('catalog', searchParams.toString());
 
   // Estado de despacho en vivo y umbral de envío gratis desde Supabase
   const [isFleetOnRoute, setIsFleetOnRoute] = useState(false);
@@ -491,20 +500,43 @@ export default function DigitalCatalogView({
       {/* CABECERA SUPERIOR EN FLUJO NORMAL (SCROLLEA SUAVE SIN SALTOS)     */}
       {/* ================================================================= */}
       <header className="bg-[#FAF8F4]">
-        <div className="max-w-4xl mx-auto px-3.5 sm:px-5 pt-3 pb-2 space-y-2">
+        {isChristmas && <ChristmasTopGarland />}
+
+        <div
+          className={`max-w-4xl mx-auto px-3.5 sm:px-5 ${
+            isChristmas ? 'pt-2 pb-2.5 space-y-2.5' : 'pt-3 pb-2 space-y-2'
+          }`}
+        >
           {/* Fila 1: Marca + Acciones discretas (Asesoría WhatsApp + Compartir) */}
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
-                <img
-                  src="/favicon.svg"
-                  alt="Patitas del Sur"
-                  className="w-9 h-9 rounded-xl shrink-0 shadow-xs"
-                />
-                <h1 className="text-base sm:text-lg font-black text-[#1D1D1F] tracking-tight truncate leading-none">
-                  Patitas del Sur
-                  <span className="sr-only"> — Catálogo de Alimento para Perros y Gatos en Frutillar</span>
-                </h1>
+                <div className="relative shrink-0">
+                  <img
+                    src="/favicon.svg"
+                    alt="Patitas del Sur"
+                    className="w-9 h-9 rounded-xl shrink-0 shadow-xs"
+                  />
+                  {isChristmas && (
+                    <LogoSantaHatOverlay className="absolute -top-2.5 -left-1.5 w-7 h-5" />
+                  )}
+                </div>
+                <div className="flex items-center gap-2 min-w-0">
+                  <h1
+                    className={`text-base sm:text-lg font-black tracking-tight truncate leading-none ${
+                      isChristmas ? 'text-[#14532D]' : 'text-[#1D1D1F]'
+                    }`}
+                  >
+                    Patitas del Sur
+                    <span className="sr-only"> — Catálogo de Alimento para Perros y Gatos en Frutillar</span>
+                  </h1>
+                  {isChristmas && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#991B1B] border border-[#F5BA13]/65 text-[10.5px] font-black shrink-0 shadow-2xs">
+                      <span>Navidad</span>
+                      <span aria-hidden="true">🎄</span>
+                    </span>
+                  )}
+                </div>
               </div>
 
               {/* Botones discretos de WhatsApp y Compartir */}
@@ -513,7 +545,11 @@ export default function DigitalCatalogView({
                   href={whatsappHelpUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/90 text-[11px] font-extrabold transition-colors active:scale-95"
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] font-extrabold transition-colors active:scale-95 ${
+                    isChristmas
+                      ? 'bg-[#15803D] hover:bg-[#166534] text-white border border-[#14532D]/20 shadow-2xs'
+                      : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/90'
+                  }`}
                   title="Consultar dudas por WhatsApp"
                   aria-label="Asesoría por WhatsApp"
                 >
@@ -524,7 +560,11 @@ export default function DigitalCatalogView({
                 <button
                   type="button"
                   onClick={handleShareCatalog}
-                  className="w-8 h-8 rounded-full bg-white hover:bg-[#FEF3C7] text-[#1D1D1F] border border-[#1D1D1F]/12 flex items-center justify-center transition-colors active:scale-95 cursor-pointer"
+                  className={`w-8 h-8 rounded-full bg-white text-[#1D1D1F] border flex items-center justify-center transition-colors active:scale-95 cursor-pointer ${
+                    isChristmas
+                      ? 'border-[#14532D]/20 hover:bg-[#FEF2F2] hover:text-[#B91C1C]'
+                      : 'border-[#1D1D1F]/12 hover:bg-[#FEF3C7]'
+                  }`}
                   title="Compartir enlace del catálogo"
                   aria-label="Compartir enlace del catálogo"
                 >
@@ -538,15 +578,32 @@ export default function DigitalCatalogView({
             </div>
 
             {/* Próximo despacho disponible (ancho completo, sin recortes) */}
-            <div className="flex items-center gap-1.5 text-[11.5px] font-bold text-[#78350F] leading-snug">
-              <Clock className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
+            <div
+              className={`flex items-center gap-1.5 text-[11.5px] font-bold leading-snug ${
+                isChristmas
+                  ? 'text-[#14532D] bg-[#F5EFE4]/85 border border-[#D97706]/20 rounded-xl px-2.5 py-1.5'
+                  : 'text-[#78350F]'
+              }`}
+            >
+              <Clock
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  isChristmas ? 'text-[#B91C1C]' : 'text-[#D97706]'
+                }`}
+              />
               <span>{liveDispatchSummary.label}</span>
             </div>
           </div>
 
+          {/* Banner navideño siempre visible (Kira & Jack con gorros) en flujo normal */}
+          {isChristmas && <ChristmasCatalogBanner />}
+
           {/* Toast sutil de enlace copiado */}
           {shareToast && (
-            <div className="px-3 py-1.5 rounded-xl bg-[#1D1D1F] text-[#F5BA13] text-[11px] font-bold flex items-center justify-center gap-1.5 animate-in fade-in duration-150">
+            <div
+              className={`px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 animate-in fade-in duration-150 ${
+                isChristmas ? 'bg-[#14532D] text-[#FDE68A]' : 'bg-[#1D1D1F] text-[#F5BA13]'
+              }`}
+            >
               <Check className="w-3.5 h-3.5" />
               <span>{shareToast}</span>
             </div>
@@ -566,7 +623,11 @@ export default function DigitalCatalogView({
                     type="button"
                     aria-pressed={isActive}
                     onClick={() => handlePetChange(tab.id)}
-                    className="w-[92px] h-[92px] sm:w-[96px] sm:h-[96px] rounded-2xl bg-white text-[#1D1D1F] border-2 border-[#F5BA13]/75 hover:border-[#F5BA13] hover:bg-[#FEF3C7]/45 shadow-sm flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95"
+                    className={`w-[92px] h-[92px] sm:w-[96px] sm:h-[96px] rounded-2xl bg-white text-[#1D1D1F] border-2 shadow-sm flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95 ${
+                      isChristmas
+                        ? 'border-[#14532D]/35 hover:border-[#B91C1C] hover:bg-[#FEF2F2]/60'
+                        : 'border-[#F5BA13]/75 hover:border-[#F5BA13] hover:bg-[#FEF3C7]/45'
+                    }`}
                   >
                     <span className="text-[30px] sm:text-[32px] leading-none" aria-hidden="true">
                       {tab.emoji}
@@ -588,11 +649,15 @@ export default function DigitalCatalogView({
       {!needsPetSelection && (
         <nav
           aria-label="Navegación rápida del catálogo"
-          className="sticky top-0 z-30 bg-[#FAF8F4]/95 backdrop-blur-md border-y border-[#1D1D1F]/10 shadow-[0_4px_16px_-10px_rgba(29,29,31,0.14)]"
+          className={`sticky top-0 z-30 bg-[#FAF8F4]/95 backdrop-blur-md border-y shadow-[0_4px_16px_-10px_rgba(29,29,31,0.14)] ${
+            isChristmas ? 'border-[#14532D]/15' : 'border-[#1D1D1F]/10'
+          }`}
         >
           <div className="max-w-4xl mx-auto px-3.5 sm:px-5 py-2 flex items-center justify-between gap-2">
             <div
-              className="flex-1 sm:flex-none sm:w-64 grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-white border border-[#1D1D1F]/12 shadow-2xs"
+              className={`flex-1 sm:flex-none sm:w-64 grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-white border shadow-2xs ${
+                isChristmas ? 'border-[#14532D]/20' : 'border-[#1D1D1F]/12'
+              }`}
               role="group"
               aria-label="Seleccionar mascota"
             >
@@ -609,7 +674,9 @@ export default function DigitalCatalogView({
                     onClick={() => handlePetChange(tab.id)}
                     className={`h-9 px-2.5 rounded-lg flex items-center justify-center gap-1.5 text-[13px] font-black transition-all cursor-pointer active:scale-95 ${
                       isActive
-                        ? 'bg-[#1D1D1F] text-[#F5BA13] shadow-xs'
+                        ? isChristmas
+                          ? 'bg-[#14532D] text-[#FDE68A] shadow-xs'
+                          : 'bg-[#1D1D1F] text-[#F5BA13] shadow-xs'
                         : 'text-[#1D1D1F]/70 hover:text-[#1D1D1F] hover:bg-[#FAF8F4]'
                     }`}
                   >
@@ -627,21 +694,38 @@ export default function DigitalCatalogView({
               onClick={handleJumpToFilters}
               className={`h-10 px-3 rounded-xl border text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 transition-all cursor-pointer active:scale-95 ${
                 hasActiveFilters
-                  ? 'bg-[#FEF3C7] border-[#F5BA13] text-[#78350F] shadow-2xs'
+                  ? isChristmas
+                    ? 'bg-[#FEF2F2] border-[#B91C1C]/45 text-[#991B1B] shadow-2xs'
+                    : 'bg-[#FEF3C7] border-[#F5BA13] text-[#78350F] shadow-2xs'
                   : isFiltersOutOfView
-                    ? 'bg-[#1D1D1F] border-[#1D1D1F] text-[#F5BA13] shadow-xs'
-                    : 'bg-white border-[#1D1D1F]/12 text-[#1D1D1F] hover:border-[#F5BA13] shadow-2xs'
+                    ? isChristmas
+                      ? 'bg-[#14532D] border-[#14532D] text-[#FDE68A] shadow-xs'
+                      : 'bg-[#1D1D1F] border-[#1D1D1F] text-[#F5BA13] shadow-xs'
+                    : isChristmas
+                      ? 'bg-white border-[#14532D]/20 text-[#14532D] hover:border-[#B91C1C]/50 shadow-2xs'
+                      : 'bg-white border-[#1D1D1F]/12 text-[#1D1D1F] hover:border-[#F5BA13] shadow-2xs'
               }`}
               aria-label="Ir al buscador y filtros"
             >
               <Search
                 className={`w-3.5 h-3.5 shrink-0 ${
-                  isFiltersOutOfView && !hasActiveFilters ? 'text-[#F5BA13]' : 'text-[#D97706]'
+                  isFiltersOutOfView && !hasActiveFilters
+                    ? isChristmas
+                      ? 'text-[#FDE68A]'
+                      : 'text-[#F5BA13]'
+                    : isChristmas
+                      ? 'text-[#B91C1C]'
+                      : 'text-[#D97706]'
                 }`}
               />
               <span>{hasActiveFilters ? 'Filtros' : 'Buscar'}</span>
               {hasActiveFilters && (
-                <span className="w-2 h-2 rounded-full bg-[#D97706] shrink-0" aria-hidden="true" />
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    isChristmas ? 'bg-[#B91C1C]' : 'bg-[#D97706]'
+                  }`}
+                  aria-hidden="true"
+                />
               )}
             </button>
           </div>
@@ -655,12 +739,18 @@ export default function DigitalCatalogView({
         <section
           ref={filtersSectionRef}
           aria-label="Buscador y filtros del catálogo"
-          className="scroll-mt-16 bg-[#FAF8F4] border-b border-[#1D1D1F]/8"
+          className={`scroll-mt-16 bg-[#FAF8F4] border-b ${
+            isChristmas ? 'border-[#14532D]/10' : 'border-[#1D1D1F]/8'
+          }`}
         >
           <div className="max-w-4xl mx-auto px-3.5 sm:px-5 py-2.5 space-y-2.5">
             {/* Buscador Instantáneo */}
             <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search
+                className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none ${
+                  isChristmas ? 'text-[#14532D]/60' : 'text-slate-400'
+                }`}
+              />
               <input
                 ref={searchInputRef}
                 type="search"
@@ -675,7 +765,11 @@ export default function DigitalCatalogView({
                       ? 'Buscar alimento, arena o snack...'
                       : 'Buscar marca, alimento o snack...'
                 }
-                className="w-full pl-10 pr-9 py-2.5 rounded-2xl bg-white border border-[#1D1D1F]/12 focus:border-[#F5BA13] focus:ring-2 focus:ring-[#F5BA13]/25 text-[16px] sm:text-sm font-medium text-[#1D1D1F] placeholder:text-slate-400 outline-none shadow-2xs transition-all"
+                className={`w-full pl-10 pr-9 py-2.5 rounded-2xl bg-white border text-[16px] sm:text-sm font-medium text-[#1D1D1F] placeholder:text-slate-400 outline-none shadow-2xs transition-all ${
+                  isChristmas
+                    ? 'border-[#14532D]/18 focus:border-[#14532D] focus:ring-2 focus:ring-[#14532D]/18'
+                    : 'border-[#1D1D1F]/12 focus:border-[#F5BA13] focus:ring-2 focus:ring-[#F5BA13]/25'
+                }`}
                 aria-label="Buscar productos en el catálogo digital"
               />
               {searchQuery && (
@@ -702,8 +796,12 @@ export default function DigitalCatalogView({
                       onClick={() => handleCategoryChange(cat)}
                       className={`px-3 py-1.5 rounded-full text-xs font-extrabold border whitespace-nowrap shrink-0 transition-all cursor-pointer active:scale-95 ${
                         isActive
-                          ? 'bg-[#F5BA13] text-[#1D1D1F] border-[#F5BA13] shadow-2xs'
-                          : 'bg-white text-slate-700 border-[#1D1D1F]/12 hover:border-[#F5BA13]'
+                          ? isChristmas
+                            ? 'bg-[#B91C1C] text-white border-[#B91C1C] shadow-2xs'
+                            : 'bg-[#F5BA13] text-[#1D1D1F] border-[#F5BA13] shadow-2xs'
+                          : isChristmas
+                            ? 'bg-white text-slate-700 border-[#14532D]/15 hover:border-[#14532D]/45'
+                            : 'bg-white text-slate-700 border-[#1D1D1F]/12 hover:border-[#F5BA13]'
                       }`}
                     >
                       {cat}
@@ -717,7 +815,9 @@ export default function DigitalCatalogView({
             {brandDropdownOptions.length > 2 && (
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider shrink-0 flex items-center gap-1.5">
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-[#D97706]" />
+                  <SlidersHorizontal
+                    className={`w-3.5 h-3.5 ${isChristmas ? 'text-[#B91C1C]' : 'text-[#D97706]'}`}
+                  />
                   <span>Marca:</span>
                 </span>
 
@@ -731,8 +831,12 @@ export default function DigitalCatalogView({
                     usePortal
                     buttonClassName={`w-full px-3.5 py-2 rounded-xl border text-xs font-bold transition-all ${
                       resolvedBrandValue !== 'Todas'
-                        ? 'bg-[#FEF3C7]/70 border-[#F5BA13] shadow-2xs'
-                        : 'bg-white border-[#1D1D1F]/12 hover:border-[#F5BA13]'
+                        ? isChristmas
+                          ? 'bg-[#F0FDF4] border-[#14532D]/45 text-[#14532D] shadow-2xs'
+                          : 'bg-[#FEF3C7]/70 border-[#F5BA13] shadow-2xs'
+                        : isChristmas
+                          ? 'bg-white border-[#14532D]/18 hover:border-[#14532D]/45'
+                          : 'bg-white border-[#1D1D1F]/12 hover:border-[#F5BA13]'
                     }`}
                     popoverClassName="max-h-72"
                   />
@@ -765,9 +869,17 @@ export default function DigitalCatalogView({
       >
         {needsPetSelection ? (
           /* Estado inicial: el cliente elige primero entre Perros o Gatos */
-          <section className="bg-white rounded-3xl border border-[#1D1D1F]/10 px-6 py-8 sm:py-10 text-center space-y-4 shadow-xs">
-            <div className="w-12 h-12 rounded-2xl bg-[#FEF3C7] text-[#D97706] mx-auto flex items-center justify-center text-2xl">
-              🐾
+          <section
+            className={`bg-white rounded-3xl border px-6 py-8 sm:py-10 text-center space-y-4 shadow-xs ${
+              isChristmas ? 'border-[#14532D]/15' : 'border-[#1D1D1F]/10'
+            }`}
+          >
+            <div
+              className={`w-12 h-12 rounded-2xl mx-auto flex items-center justify-center text-2xl ${
+                isChristmas ? 'bg-[#FEF2F2] text-[#B91C1C]' : 'bg-[#FEF3C7] text-[#D97706]'
+              }`}
+            >
+              {isChristmas ? '🎄' : '🐾'}
             </div>
             <div className="space-y-1.5">
               <h2 className="text-base sm:text-lg font-black text-[#1D1D1F] tracking-tight">
@@ -779,9 +891,21 @@ export default function DigitalCatalogView({
                 stock en vivo y despacho a domicilio.
               </p>
             </div>
-            <div className="pt-1 flex flex-wrap items-center justify-center gap-2 text-[11px] font-bold text-[#78350F]">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FEF3C7]/70 border border-[#F5BA13]/40">
-                <Truck className="w-3.5 h-3.5 text-[#D97706]" />
+            <div
+              className={`pt-1 flex flex-wrap items-center justify-center gap-2 text-[11px] font-bold ${
+                isChristmas ? 'text-[#14532D]' : 'text-[#78350F]'
+              }`}
+            >
+              <span
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border ${
+                  isChristmas
+                    ? 'bg-[#F0FDF4] border-[#14532D]/25'
+                    : 'bg-[#FEF3C7]/70 border-[#F5BA13]/40'
+                }`}
+              >
+                <Truck
+                  className={`w-3.5 h-3.5 ${isChristmas ? 'text-[#B91C1C]' : 'text-[#D97706]'}`}
+                />
                 <span>Envío gratis desde {formatCLP(freeShippingThreshold)}</span>
               </span>
             </div>
@@ -792,7 +916,11 @@ export default function DigitalCatalogView({
             {/* Resumen de resultados + link limpiar filtros */}
             <div className="flex items-center justify-between gap-2 text-[11.5px] px-0.5">
               <div className="flex items-center gap-1.5 text-slate-500 font-semibold">
-                <Sparkles className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
+                <Sparkles
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    isChristmas ? 'text-[#B91C1C]' : 'text-[#D97706]'
+                  }`}
+                />
                 <span>
                   <strong className="text-[#1D1D1F] font-extrabold">{inStockProducts.length}</strong>{' '}
                   {inStockProducts.length === 1 ? 'producto disponible' : 'productos disponibles'}
@@ -806,7 +934,11 @@ export default function DigitalCatalogView({
                 <button
                   type="button"
                   onClick={handleResetFilters}
-                  className="text-[11px] font-extrabold text-[#B45309] hover:text-[#1D1D1F] underline cursor-pointer shrink-0"
+                  className={`text-[11px] font-extrabold underline cursor-pointer shrink-0 ${
+                    isChristmas
+                      ? 'text-[#B91C1C] hover:text-[#14532D]'
+                      : 'text-[#B45309] hover:text-[#1D1D1F]'
+                  }`}
                 >
                   Limpiar filtros
                 </button>
@@ -842,7 +974,11 @@ export default function DigitalCatalogView({
             ) : totalMatches === 0 ? (
               /* Estado vacío amigable */
               <div className="bg-white rounded-3xl border border-[#1D1D1F]/10 p-8 text-center space-y-3 shadow-xs">
-                <div className="w-12 h-12 rounded-2xl bg-[#FEF3C7] text-[#D97706] mx-auto flex items-center justify-center">
+                <div
+                  className={`w-12 h-12 rounded-2xl mx-auto flex items-center justify-center ${
+                    isChristmas ? 'bg-[#FEF2F2] text-[#B91C1C]' : 'bg-[#FEF3C7] text-[#D97706]'
+                  }`}
+                >
                   <Search className="w-6 h-6" />
                 </div>
                 <h2 className="text-base font-black text-[#1D1D1F]">
@@ -855,7 +991,11 @@ export default function DigitalCatalogView({
                   <button
                     type="button"
                     onClick={handleResetFilters}
-                    className="px-4 py-2.5 rounded-xl bg-[#1D1D1F] text-[#F5BA13] text-xs font-black cursor-pointer active:scale-95 transition-transform"
+                    className={`px-4 py-2.5 rounded-xl text-xs font-black cursor-pointer active:scale-95 transition-transform ${
+                      isChristmas
+                        ? 'bg-[#14532D] text-[#FDE68A]'
+                        : 'bg-[#1D1D1F] text-[#F5BA13]'
+                    }`}
                   >
                     {petFilter === 'perros'
                       ? 'Ver todo para Perros'
@@ -888,6 +1028,7 @@ export default function DigitalCatalogView({
                         onUpdateQuantity={onUpdateQuantity}
                         onRemoveItem={onRemoveItem}
                         onSelectProduct={onSelectProduct}
+                        isChristmas={isChristmas}
                       />
                     ))}
                   </div>
@@ -914,6 +1055,7 @@ export default function DigitalCatalogView({
                           onUpdateQuantity={onUpdateQuantity}
                           onRemoveItem={onRemoveItem}
                           onSelectProduct={onSelectProduct}
+                          isChristmas={isChristmas}
                         />
                       ))}
                     </div>
@@ -925,13 +1067,21 @@ export default function DigitalCatalogView({
         )}
 
         {/* Pie discreto con info de pago y acceso a la web completa */}
-        <footer className="pt-4 pb-2 text-center space-y-2 border-t border-[#1D1D1F]/8">
+        <footer
+          className={`pt-4 pb-2 text-center space-y-2 border-t ${
+            isChristmas ? 'border-[#14532D]/12' : 'border-[#1D1D1F]/8'
+          }`}
+        >
           <p className="text-[11px] text-slate-500 font-medium">
             Envío gratis desde <strong className="text-[#1D1D1F]">{formatCLP(freeShippingThreshold)}</strong> · Paga con Mercado Pago o Contra Entrega
           </p>
           <Link
             to="/"
-            className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#B45309] hover:text-[#1D1D1F] transition-colors"
+            className={`inline-flex items-center gap-1 text-[11px] font-extrabold transition-colors ${
+              isChristmas
+                ? 'text-[#14532D] hover:text-[#B91C1C]'
+                : 'text-[#B45309] hover:text-[#1D1D1F]'
+            }`}
           >
             <span>Visitar sitio web completo</span>
             <ExternalLink className="w-3 h-3" />
@@ -944,13 +1094,23 @@ export default function DigitalCatalogView({
       {/* ================================================================= */}
       {totalCartCount > 0 && (
         <div className="fixed bottom-0 inset-x-0 z-40 px-3 pt-2 pb-safe bg-gradient-to-t from-[#FAF8F4] via-[#FAF8F4]/95 to-transparent pointer-events-none">
-          <div className="max-w-4xl mx-auto pointer-events-auto rounded-2xl bg-[#1D1D1F] text-white shadow-[0_14px_34px_-8px_rgba(29,29,31,0.45)] border border-[#F5BA13]/30 overflow-hidden animate-in slide-in-from-bottom-4 duration-200">
+          <div
+            className={`max-w-4xl mx-auto pointer-events-auto rounded-2xl text-white shadow-[0_14px_34px_-8px_rgba(29,29,31,0.45)] border overflow-hidden animate-in slide-in-from-bottom-4 duration-200 ${
+              isChristmas
+                ? 'bg-[#14532D] border-[#F5BA13]/45'
+                : 'bg-[#1D1D1F] border-[#F5BA13]/30'
+            }`}
+          >
             {/* Micro-barra superior de Envío Gratis */}
             <div
               className={`px-3.5 py-1.5 text-[11px] font-bold flex items-center justify-between gap-2 ${
                 hasFreeShipping
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-[#2A2620] text-[#FDE68A]'
+                  ? isChristmas
+                    ? 'bg-[#15803D] text-white'
+                    : 'bg-emerald-600 text-white'
+                  : isChristmas
+                    ? 'bg-[#0F3F22] text-[#FDE68A]'
+                    : 'bg-[#2A2620] text-[#FDE68A]'
               }`}
             >
               <span className="flex items-center gap-1.5 truncate">
@@ -978,17 +1138,33 @@ export default function DigitalCatalogView({
             {/* Acción principal: Resumen + Botón Ver Pedido y Comprar */}
             <div className="p-2.5 sm:p-3 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0 pl-1">
-                <div className="relative w-10 h-10 rounded-xl bg-[#F5BA13]/15 border border-[#F5BA13]/40 text-[#F5BA13] flex items-center justify-center shrink-0">
+                <div
+                  className={`relative w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                    isChristmas
+                      ? 'bg-white/10 border-[#FDE68A]/35 text-[#FDE68A]'
+                      : 'bg-[#F5BA13]/15 border-[#F5BA13]/40 text-[#F5BA13]'
+                  }`}
+                >
                   <ShoppingBag className="w-4 h-4" />
-                  <span className="absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-[#F5BA13] text-[#1D1D1F] text-[10px] font-black flex items-center justify-center shadow-xs">
+                  <span
+                    className={`absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full text-[10px] font-black flex items-center justify-center shadow-xs ${
+                      isChristmas
+                        ? 'bg-[#B91C1C] text-white'
+                        : 'bg-[#F5BA13] text-[#1D1D1F]'
+                    }`}
+                  >
                     {totalCartCount}
                   </span>
                 </div>
                 <div className="min-w-0">
-                  <span className="block text-[10px] uppercase tracking-wider text-white/65 font-bold leading-none">
+                  <span className="block text-[10px] uppercase tracking-wider text-white/75 font-bold leading-none">
                     Subtotal ({totalCartCount} {totalCartCount === 1 ? 'un.' : 'uns.'})
                   </span>
-                  <span className="block text-base sm:text-lg font-black text-white leading-tight tabular-nums mt-0.5">
+                  <span
+                    className={`block text-base sm:text-lg font-black leading-tight tabular-nums mt-0.5 ${
+                      isChristmas ? 'text-[#FDE68A]' : 'text-white'
+                    }`}
+                  >
                     {formatCLP(cartSubtotal)}
                   </span>
                 </div>
@@ -997,7 +1173,11 @@ export default function DigitalCatalogView({
               <button
                 type="button"
                 onClick={onOpenCart}
-                className="px-4 sm:px-5 py-3 rounded-xl bg-[#F5BA13] hover:bg-[#e5ab0d] text-[#1D1D1F] font-black text-xs sm:text-sm flex items-center gap-1.5 shadow-md shadow-[#F5BA13]/25 active:scale-95 transition-all cursor-pointer shrink-0"
+                className={`px-4 sm:px-5 py-3 rounded-xl font-black text-xs sm:text-sm flex items-center gap-1.5 shadow-md active:scale-95 transition-all cursor-pointer shrink-0 ${
+                  isChristmas
+                    ? 'bg-[#B91C1C] hover:bg-[#991B1B] text-white shadow-[#B91C1C]/35'
+                    : 'bg-[#F5BA13] hover:bg-[#e5ab0d] text-[#1D1D1F] shadow-[#F5BA13]/25'
+                }`}
               >
                 <span>Ver pedido y comprar</span>
                 <ArrowRight className="w-4 h-4 stroke-[2.6]" />

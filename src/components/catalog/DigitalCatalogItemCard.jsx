@@ -7,6 +7,7 @@ import {
 } from '../../utils/productVariants';
 import { formatCLP } from '../../utils/formatters';
 import VariantSelector from './VariantSelector';
+import { CardSnowflakeAccent } from './CatalogChristmasDecor';
 
 /**
  * Tarjeta vertical compacta de producto para el Catálogo Digital Express (/catalogo).
@@ -19,6 +20,7 @@ export default function DigitalCatalogItemCard({
   onUpdateQuantity,
   onRemoveItem,
   onSelectProduct,
+  isChristmas = false,
 }) {
   const hasUserSelectedRef = useRef(false);
   const lastProductIdRef = useRef(product?.id);
@@ -215,20 +217,28 @@ export default function DigitalCatalogItemCard({
 
   return (
     <article
-      className={`relative rounded-2xl bg-white border transition-all p-3.5 flex items-stretch gap-3.5 shadow-[0_2px_10px_-4px_rgba(29,29,31,0.08)] ${
+      className={`relative overflow-hidden rounded-2xl bg-white border transition-all p-3.5 flex items-stretch gap-3.5 shadow-[0_2px_10px_-4px_rgba(29,29,31,0.08)] ${
         isAllVariantsOutOfStock
           ? 'border-slate-200/90 opacity-70 bg-slate-50/70'
-          : inCartQty > 0
-            ? 'border-[#F5BA13] ring-1 ring-[#F5BA13]/35'
-            : 'border-[#1D1D1F]/10 hover:border-[#F5BA13]/60'
+          : isChristmas
+            ? inCartQty > 0
+              ? 'border-[#14532D] ring-1 ring-[#14532D]/30'
+              : 'border-[#D97706]/25 hover:border-[#14532D]/45'
+            : inCartQty > 0
+              ? 'border-[#F5BA13] ring-1 ring-[#F5BA13]/35'
+              : 'border-[#1D1D1F]/10 hover:border-[#F5BA13]/60'
       }`}
     >
+      {isChristmas && !isAllVariantsOutOfStock && <CardSnowflakeAccent />}
+
       {/* Columna izquierda: Foto protagonista limpia + botón Ver ficha debajo */}
       <div className="w-28 sm:w-32 shrink-0 flex flex-col gap-1.5">
         <button
           type="button"
           onClick={handleOpenQuickView}
-          className="relative w-28 h-28 sm:w-32 sm:h-32 rounded-2xl bg-[#FAF8F4] border border-[#1D1D1F]/8 overflow-hidden flex items-center justify-center p-1 cursor-pointer group active:scale-95 transition-transform"
+          className={`relative w-28 h-28 sm:w-32 sm:h-32 rounded-2xl bg-[#FAF8F4] border overflow-hidden flex items-center justify-center p-1 cursor-pointer group active:scale-95 transition-transform ${
+            isChristmas ? 'border-[#14532D]/12' : 'border-[#1D1D1F]/8'
+          }`}
           aria-label={`Ver ficha de ${product.name}`}
         >
           <img
@@ -249,12 +259,20 @@ export default function DigitalCatalogItemCard({
               Agotado
             </span>
           ) : product.isVeterinary ? (
-            <span className="absolute top-1.5 left-1.5 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#1D1D1F]/90 text-[#F5BA13] text-[10px] font-black shadow-xs">
+            <span
+              className={`absolute top-1.5 left-1.5 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-black shadow-xs ${
+                isChristmas ? 'bg-[#14532D]/95 text-[#FDE68A]' : 'bg-[#1D1D1F]/90 text-[#F5BA13]'
+              }`}
+            >
               <Stethoscope className="w-3 h-3" />
               <span>Vet</span>
             </span>
           ) : totalProductInCart > 0 ? (
-            <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full bg-[#1D1D1F] text-[#F5BA13] text-[10.5px] font-black shadow-xs">
+            <span
+              className={`absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-black shadow-xs ${
+                isChristmas ? 'bg-[#14532D] text-[#FDE68A]' : 'bg-[#1D1D1F] text-[#F5BA13]'
+              }`}
+            >
               {totalProductInCart} en carro
             </span>
           ) : null}
@@ -263,7 +281,11 @@ export default function DigitalCatalogItemCard({
         <button
           type="button"
           onClick={handleOpenQuickView}
-          className="w-full py-1 px-2 rounded-xl bg-[#FAF8F4] hover:bg-[#1D1D1F] border border-[#1D1D1F]/10 hover:border-[#1D1D1F] text-[#78350F] hover:text-[#F5BA13] text-[11px] font-extrabold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer active:scale-95"
+          className={`w-full py-1 px-2 rounded-xl border text-[11px] font-extrabold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer active:scale-95 ${
+            isChristmas
+              ? 'bg-[#FAF8F4] hover:bg-[#14532D] border-[#14532D]/15 hover:border-[#14532D] text-[#14532D] hover:text-[#FDE68A]'
+              : 'bg-[#FAF8F4] hover:bg-[#1D1D1F] border-[#1D1D1F]/10 hover:border-[#1D1D1F] text-[#78350F] hover:text-[#F5BA13]'
+          }`}
           aria-label={`Abrir ficha nutricional de ${product.name}`}
         >
           <Info className="w-3 h-3 shrink-0" />
@@ -272,16 +294,26 @@ export default function DigitalCatalogItemCard({
       </div>
 
       {/* Información + Variantes + Precio y Acción */}
-      <div className="flex-1 min-w-0 flex flex-col justify-between gap-2.5">
+      <div className="flex-1 min-w-0 flex flex-col justify-between gap-2.5 relative z-10">
         <div className="space-y-1.5">
           {/* Eyebrow: Marca + Stock alerta */}
           <div className="flex items-center justify-between gap-1.5">
-            <span className="text-[11px] font-black uppercase tracking-wider text-[#D97706] truncate">
+            <span
+              className={`text-[11px] font-black uppercase tracking-wider truncate ${
+                isChristmas ? 'text-[#14532D]' : 'text-[#D97706]'
+              }`}
+            >
               {product.brand || product.category || 'Patitas del Sur'}
             </span>
 
             {!isOutOfStock && activeStock <= 3 ? (
-              <span className="text-[10.5px] font-black px-2 py-0.5 rounded-md bg-[#FEF3C7] text-[#92400E] border border-[#F5BA13]/40 shrink-0">
+              <span
+                className={`text-[10.5px] font-black px-2 py-0.5 rounded-md border shrink-0 ${
+                  isChristmas
+                    ? 'bg-[#FEF2F2] text-[#991B1B] border-[#FECACA]'
+                    : 'bg-[#FEF3C7] text-[#92400E] border-[#F5BA13]/40'
+                }`}
+              >
                 {activeStock === 1 ? '¡Última u.!' : `Quedan ${activeStock}`}
               </span>
             ) : isOutOfStock && !isAllVariantsOutOfStock ? (
@@ -302,7 +334,11 @@ export default function DigitalCatalogItemCard({
             }}
             className="text-left block w-full cursor-pointer"
           >
-            <h3 className="text-[15.5px] sm:text-[15px] font-extrabold text-[#1D1D1F] leading-snug line-clamp-2 hover:text-[#B45309] transition-colors">
+            <h3
+              className={`text-[15.5px] sm:text-[15px] font-extrabold text-[#1D1D1F] leading-snug line-clamp-2 transition-colors ${
+                isChristmas ? 'hover:text-[#14532D]' : 'hover:text-[#B45309]'
+              }`}
+            >
               {product.name}
             </h3>
           </Link>
@@ -333,8 +369,12 @@ export default function DigitalCatalogItemCard({
               {formatCLP(unitPrice)}
             </div>
             {!isOutOfStock && unitPrice >= 1000 && (
-              <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#B45309] mt-1">
-                <Sparkles className="w-3 h-3" />
+              <span
+                className={`inline-flex items-center gap-0.5 text-[11px] font-bold mt-1 ${
+                  isChristmas ? 'text-[#14532D]' : 'text-[#B45309]'
+                }`}
+              >
+                <Sparkles className={`w-3 h-3 ${isChristmas ? 'text-[#B91C1C]' : ''}`} />
                 <span>+{Math.floor(unitPrice / 1000)} pts</span>
               </span>
             )}
@@ -346,7 +386,13 @@ export default function DigitalCatalogItemCard({
               Agotado
             </span>
           ) : inCartQty > 0 ? (
-            <div className="inline-flex items-center bg-[#FEF3C7] border border-[#F5BA13] rounded-xl p-0.5 shadow-2xs shrink-0">
+            <div
+              className={`inline-flex items-center border rounded-xl p-0.5 shadow-2xs shrink-0 ${
+                isChristmas
+                  ? 'bg-[#FEF2F2] border-[#B91C1C]/35'
+                  : 'bg-[#FEF3C7] border-[#F5BA13]'
+              }`}
+            >
               <button
                 type="button"
                 onClick={handleDecrement}
@@ -366,7 +412,11 @@ export default function DigitalCatalogItemCard({
                 type="button"
                 disabled={inCartQty >= activeStock}
                 onClick={handleIncrement}
-                className="w-9 h-9 rounded-lg bg-[#1D1D1F] text-[#F5BA13] hover:bg-black flex items-center justify-center active:scale-90 transition-transform cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                className={`w-9 h-9 rounded-lg flex items-center justify-center active:scale-90 transition-transform cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                  isChristmas
+                    ? 'bg-[#B91C1C] text-white hover:bg-[#991B1B]'
+                    : 'bg-[#1D1D1F] text-[#F5BA13] hover:bg-black'
+                }`}
                 aria-label="Aumentar cantidad"
               >
                 <Plus className="w-3.5 h-3.5 stroke-[2.8]" />
@@ -376,10 +426,14 @@ export default function DigitalCatalogItemCard({
             <button
               type="button"
               onClick={handleQuickAdd}
-              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl bg-[#1D1D1F] hover:bg-black text-white hover:text-[#F5BA13] text-[13px] font-black shadow-sm active:scale-95 transition-all cursor-pointer shrink-0"
+              className={`inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl text-[13px] font-black shadow-sm active:scale-95 transition-all cursor-pointer shrink-0 ${
+                isChristmas
+                  ? 'bg-[#B91C1C] hover:bg-[#991B1B] text-white shadow-[#B91C1C]/20'
+                  : 'bg-[#1D1D1F] hover:bg-black text-white hover:text-[#F5BA13]'
+              }`}
               aria-label={`Agregar ${product.name} al carrito`}
             >
-              <Plus className="w-4 h-4 text-[#F5BA13] stroke-[3]" />
+              <Plus className={`w-4 h-4 stroke-[3] ${isChristmas ? 'text-[#FDE68A]' : 'text-[#F5BA13]'}`} />
               <span>Agregar</span>
             </button>
           )}

@@ -91,6 +91,7 @@ export default function CartScheduleStep({
   formError,
   onEditAddress,
   onContinueToPayment,
+  isChristmas = false,
 }) {
   const coverageSummary = matchedDispatchZone
     ? formatDeliveryDaysSummary(matchedDispatchZone.deliveryDays || [1, 2, 3, 4, 5, 6])
@@ -530,7 +531,9 @@ export default function CartScheduleStep({
 
         <div className="flex items-center justify-between text-sm font-black text-[#1D1D1F] pt-1.5 border-t border-slate-100">
           <span>Total con despacho</span>
-          <span className="text-[#D97706]">{formatCLP(shippingStepTotal)}</span>
+          <span className={isChristmas ? 'text-[#14532D]' : 'text-[#D97706]'}>
+            {formatCLP(shippingStepTotal)}
+          </span>
         </div>
       </div>
 
@@ -538,7 +541,11 @@ export default function CartScheduleStep({
       <button
         type="button"
         onClick={onContinueToPayment}
-        className="w-full py-4 rounded-2xl bg-[#F5BA13] hover:bg-[#D97706] text-[#1D1D1F] hover:text-white font-black text-sm flex items-center justify-center gap-2 shadow-xl shadow-[#F5BA13]/30 transition-all active:scale-95 cursor-pointer"
+        className={`w-full py-4 rounded-2xl font-black text-sm flex items-center justify-center gap-2 shadow-xl transition-all active:scale-95 cursor-pointer ${
+          isChristmas
+            ? 'bg-[#B91C1C] hover:bg-[#991B1B] text-white shadow-[#B91C1C]/30'
+            : 'bg-[#F5BA13] hover:bg-[#D97706] text-[#1D1D1F] hover:text-white shadow-[#F5BA13]/30'
+        }`}
       >
         <span>CONTINUAR AL PAGO</span>
         <ArrowRight className="w-4 h-4" />

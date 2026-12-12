@@ -30,6 +30,7 @@ import RouteLoadingFallback from './components/RouteLoadingFallback';
 
 import { supabase } from './lib/supabase';
 import { getCustomerProfile } from './services/customersService';
+import { isChristmasThemeActive } from './config/seasonalTheme';
 
 // Helper component to scroll to top on route navigation
 function ScrollToTop() {
@@ -731,6 +732,7 @@ export default function App() {
         onAddToCart={handleAddToCart}
         orderSourceLabel={orderSourceLabel}
         fullScreen={isDigitalCatalog}
+        isChristmas={isDigitalCatalog && isChristmasThemeActive('catalog', location.search)}
       />
 
       {/* Quick View Product Modal */}
