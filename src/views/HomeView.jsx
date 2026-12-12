@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import SEOHead from '../components/SEOHead';
 import { fetchProductsFromSupabase, getCachedProducts } from '../services/productsService';
 import { PRODUCTS as FALLBACK_PRODUCTS } from '../data/mockData';
@@ -12,6 +12,14 @@ import {
 import { COMPANY_INFO } from '../constants';
 import { WhatsAppIcon } from '../components/OfficialIcons';
 import { getDispatchZonesFromSupabase } from '../services/dispatchService';
+import { CHRISTMAS_ASSETS, isChristmasThemeActive } from '../config/seasonalTheme';
+import { LogoSantaHatOverlay } from '../components/catalog/CatalogChristmasDecor';
+import {
+  HeroCornerHolly,
+  HeroGentleSnow,
+  MascotSantaHat,
+} from '../components/home/HomeChristmasDecor';
+import '../styles/homeChristmas.css';
 
 const REVIEWS_DATA = [
   {
@@ -79,6 +87,8 @@ export default function HomeView({
   onOpenAuthModal: _onOpenAuthModal,
 }) {
   const navigate = useNavigate();
+  const location = useLocation();
+  const isChristmas = isChristmasThemeActive('publicSite', location.search);
   const cached = getCachedProducts();
   const [allProducts, setAllProducts] = useState(cached || FALLBACK_PRODUCTS);
   const [hiddenProducts, setHiddenProducts] = useState(getHiddenProductIdentifiers);
@@ -1050,7 +1060,7 @@ export default function HomeView({
   };
 
   return (
-    <div ref={pageRef} className="kibo-page">
+    <div ref={pageRef} className={`kibo-page${isChristmas ? ' kibo-christmas' : ''}`}>
       <SEOHead
         title="Alimento para Perros y Gatos en Frutillar | Despacho a Domicilio"
         description="Tienda de alimentos super premium, recetas Grain Free, snacks naturales y antiparasitarios para perros y gatos con despacho a domicilio el mismo día en Frutillar y alrededores (~9 km desde Frutillar Alto). Envío gratis desde $25.000 CLP y Pedido Urgente los domingos."
@@ -1090,9 +1100,12 @@ export default function HomeView({
           data-in="rise-down"
           style={{ '--d': '200ms' }}
         >
-          <svg className="paw" viewBox="0 0 24 24" aria-hidden="true">
-            <use href="#i-paw" />
-          </svg>
+          <span className="nav__logo-paw-wrap">
+            <svg className="paw" viewBox="0 0 24 24" aria-hidden="true">
+              <use href="#i-paw" />
+            </svg>
+            {isChristmas && <LogoSantaHatOverlay className="nav__xmas-hat" />}
+          </span>
           <span>patitas del sur</span>
         </a>
 
@@ -1148,6 +1161,12 @@ export default function HomeView({
         <section ref={heroRef} className="hero" id="inicio" aria-label="Patitas del Sur">
           <div className="hero__scene">
             <div className="card card-a" data-in="settle" style={{ '--d': '0ms' }}>
+              {isChristmas && (
+                <>
+                  <HeroCornerHolly />
+                  <HeroGentleSnow variant="light" />
+                </>
+              )}
               <p className="hero__note hero__note--l" data-in="rise" style={{ '--d': '700ms' }}>
                 Stock permanente de las marcas
                 <br />
@@ -1162,7 +1181,9 @@ export default function HomeView({
               </p>
             </div>
 
-            <div className="card card-b" data-in="settle" style={{ '--d': '80ms' }} />
+            <div className="card card-b" data-in="settle" style={{ '--d': '80ms' }}>
+              {isChristmas && <HeroGentleSnow variant="dark" />}
+            </div>
 
             <div className="stage">
               <h1 className="wm">
@@ -1250,6 +1271,7 @@ export default function HomeView({
                       height="1000"
                       decoding="async"
                     />
+                    {isChristmas && <MascotSantaHat variant="hero-kira" />}
                     <span ref={kiraHeadRef} className="dog__head" aria-hidden="true" />
                   </div>
                 </div>
@@ -1287,7 +1309,7 @@ export default function HomeView({
               >
                 <span className="pill__bob">
                   <span className="pill__face" data-in="pop" style={{ '--d': '1730ms' }}>
-                    ¡Plato limpio todos los días!
+                    {isChristmas ? '¡Plato limpio en Navidad!' : '¡Plato limpio todos los días!'}
                   </span>
                 </span>
               </div>
@@ -1387,8 +1409,18 @@ export default function HomeView({
             </h2>
             <div className="experts" data-reveal="rise">
               <span className="avatars avatars--lg">
-                <img src="/images/kira_dog.jpg" alt="Kira" width="44" height="44" />
-                <img src="/images/jack_cat.jpg" alt="Jack" width="44" height="44" />
+                <img
+                  src={isChristmas ? CHRISTMAS_ASSETS.kiraAvatar : '/images/kira_dog.jpg'}
+                  alt="Kira"
+                  width="44"
+                  height="44"
+                />
+                <img
+                  src={isChristmas ? CHRISTMAS_ASSETS.jackAvatar : '/images/jack_cat.jpg'}
+                  alt="Jack"
+                  width="44"
+                  height="44"
+                />
               </span>
               <p>
                 <b>100 %</b> comprometidos con que a tu perro o gato nunca le falte su comida
@@ -1404,6 +1436,7 @@ export default function HomeView({
                 loading="lazy"
                 decoding="async"
               />
+              {isChristmas && <MascotSantaHat variant="sweater-kira" />}
             </figure>
           </div>
 
@@ -1496,6 +1529,7 @@ export default function HomeView({
               loading="lazy"
               decoding="async"
             />
+            {isChristmas && <MascotSantaHat variant="recipes-jack" />}
           </figure>
 
           <ul className="rc-grid" data-reveal="stagger">
@@ -1680,7 +1714,7 @@ export default function HomeView({
               </defs>
               <g clipPath="url(#paw-clip)">
                 <g className="ph__zoom">
-                  <rect width="100" height="100" fill="#78350F" />
+                  <rect width="100" height="100" fill={isChristmas ? '#14532D' : '#78350F'} />
                   <image
                     href="/images/kira_kibble_paw.jpg?v=1"
                     x="8"
@@ -1787,6 +1821,7 @@ export default function HomeView({
               loading="lazy"
               decoding="async"
             />
+            {isChristmas && <MascotSantaHat variant="reviews-kira" />}
           </figure>
 
           <div className="rv__box">
@@ -1885,6 +1920,7 @@ export default function HomeView({
                 loading="lazy"
                 decoding="async"
               />
+              {isChristmas && <MascotSantaHat variant="peek-jack" />}
             </figure>
           </div>
         </section>

@@ -732,7 +732,10 @@ export default function App() {
         onAddToCart={handleAddToCart}
         orderSourceLabel={orderSourceLabel}
         fullScreen={isDigitalCatalog}
-        isChristmas={isDigitalCatalog && isChristmasThemeActive('catalog', location.search)}
+        isChristmas={
+          (isDigitalCatalog && isChristmasThemeActive('catalog', location.search)) ||
+          (isKiboryHome && isChristmasThemeActive('publicSite', location.search))
+        }
       />
 
       {/* Quick View Product Modal */}

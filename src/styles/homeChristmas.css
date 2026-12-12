@@ -1,0 +1,396 @@
+/* ==========================================================================
+   PATITAS DEL SUR — TEMA NAVIDEÑO REVERSIBLE PARA PÁGINA DE INICIO (FASE 2)
+   100% encapsulado bajo .kibo-page.kibo-christmas
+   Al apagar el flag en src/config/seasonalTheme.js, ninguna regla se aplica.
+   ========================================================================== */
+
+.kibo-page.kibo-christmas {
+  --frame: #14532D;
+  --blush: #FAF8F4;
+  --blush-200: #FEF2F2;
+  --blush-300: #FECACA;
+  --green-900: #0F3F22;
+  --green-800: #14532D;
+  --green-text: #14532D;
+  --green-600: #B91C1C;
+  --green-500: #B91C1C;
+  --green-300: #FDE68A;
+  --green-100: #F0FDF4;
+  --biscuit: #F5BA13;
+  --biscuit-deep: #B91C1C;
+  --muted-hl: #FECACA;
+  --grad-green: linear-gradient(108deg, #0B331B 0%, #14532D 45%, #166534 80%, #1B7A43 100%);
+}
+
+/* ── Navbar y Logo con gorrito ───────────────────────────────────────────── */
+.kibo-page.kibo-christmas .nav__logo {
+  color: #14532D;
+}
+
+.kibo-page.kibo-christmas .nav__logo-paw-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.kibo-page.kibo-christmas .nav__logo .paw {
+  color: #F5BA13;
+}
+
+.kibo-page.kibo-christmas .nav__xmas-hat {
+  position: absolute;
+  top: -0.42em;
+  left: -0.22em;
+  width: 0.92em;
+  height: 0.72em;
+}
+
+.kibo-page.kibo-christmas .nav__links a::after {
+  background: #B91C1C;
+}
+
+.kibo-page.kibo-christmas .nav__cta.btn--ink {
+  background: #B91C1C;
+  color: #FFFFFF;
+  box-shadow: 0 8px 20px -8px rgba(185, 28, 28, 0.5);
+}
+
+.kibo-page.kibo-christmas .nav__cta.btn--ink:hover {
+  background: #991B1B;
+  color: #FDE68A;
+}
+
+.kibo-page.kibo-christmas .kibo-nav.is-floating {
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 12px 32px -12px rgba(20, 83, 45, 0.3), inset 0 0 0 1px rgba(20, 83, 45, 0.14);
+}
+
+/* ── Hero Cards, Wordmark y Nieve ────────────────────────────────────────── */
+.kibo-page.kibo-christmas .card-a {
+  background: #FFFFFF;
+}
+
+.kibo-page.kibo-christmas .card-a::after {
+  background: radial-gradient(
+    ellipse calc(560 * var(--u)) calc(400 * var(--u)) at 50% 100%,
+    rgba(254, 243, 199, 0.75) 0%,
+    rgba(240, 253, 244, 0.35) 45%,
+    rgba(255, 255, 255, 0) 76%
+  );
+}
+
+.kibo-page.kibo-christmas .card-b::before {
+  background: radial-gradient(
+    ellipse 62% 92% at 50% 0%,
+    rgba(245, 186, 19, 0.22),
+    rgba(245, 186, 19, 0) 64%
+  );
+}
+
+.kibo-page.kibo-christmas .live-dot {
+  background: #B91C1C;
+  box-shadow: 0 0 0 3px rgba(185, 28, 28, 0.18);
+}
+
+.kibo-page.kibo-christmas .wm {
+  color: #14532D;
+}
+
+.kibo-page.kibo-christmas .tittle {
+  color: #F5BA13;
+  filter: drop-shadow(0 0.02em 0.03em rgba(20, 83, 45, 0.25));
+}
+
+/* ── Ramitas de Muérdago en Esquinas de card-a ───────────────────────────── */
+.kibo-page.kibo-christmas .xmas-holly {
+  position: absolute;
+  z-index: 1;
+  width: calc(155 * var(--u));
+  min-width: 82px;
+  height: auto;
+  pointer-events: none;
+  user-select: none;
+  opacity: 0.92;
+}
+
+.kibo-page.kibo-christmas .xmas-holly--tr {
+  top: 0;
+  right: 0;
+}
+
+.kibo-page.kibo-christmas .xmas-holly--bl {
+  bottom: 0;
+  left: 0;
+}
+
+/* ── Nieve Suave en el Hero (GPU-only, 0 layout thrash) ──────────────────── */
+.kibo-page.kibo-christmas .xmas-snow {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.kibo-page.kibo-christmas .xmas-snow__flake {
+  position: absolute;
+  top: -12px;
+  border-radius: 50%;
+  opacity: var(--snow-opacity, 0.4);
+  will-change: transform;
+  animation: kibo-xmas-snowfall var(--snow-dur, 12s) linear var(--snow-delay, 0s) infinite;
+}
+
+.kibo-page.kibo-christmas .xmas-snow--dark .xmas-snow__flake {
+  background: radial-gradient(circle, #FFFFFF 30%, rgba(253, 230, 138, 0.75) 100%);
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.55);
+}
+
+.kibo-page.kibo-christmas .xmas-snow--light .xmas-snow__flake {
+  background: radial-gradient(circle, #F5BA13 25%, rgba(217, 119, 6, 0.45) 100%);
+  opacity: calc(var(--snow-opacity, 0.4) * 0.65);
+}
+
+@keyframes kibo-xmas-snowfall {
+  0% {
+    transform: translate3d(0, -10px, 0);
+  }
+  50% {
+    transform: translate3d(var(--snow-drift, 12px), 210px, 0);
+  }
+  100% {
+    transform: translate3d(0, 440px, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kibo-page.kibo-christmas .xmas-snow {
+    display: none;
+  }
+}
+
+/* ── Píldoras Flotantes con Parallax (Animación 100% intacta) ────────────── */
+.kibo-page.kibo-christmas .pill--1 .pill__face {
+  background: #FFFFFF;
+  color: #14532D;
+  box-shadow: var(--shadow-pill), inset 0 0 0 calc(1.5 * var(--u)) #14532D;
+}
+
+.kibo-page.kibo-christmas .pill--2 .pill__face {
+  background: #B91C1C;
+  color: #FFFFFF;
+  box-shadow: var(--shadow-pill), inset 0 0 0 calc(1.5 * var(--u)) rgba(253, 230, 138, 0.55);
+}
+
+.kibo-page.kibo-christmas .pill--3 .pill__face {
+  background: #FEF3C7;
+  color: #991B1B;
+  box-shadow: var(--shadow-pill), inset 0 0 0 calc(1.5 * var(--u)) #F5BA13;
+}
+
+.kibo-page.kibo-christmas .pill--4 .pill__face {
+  background: #14532D;
+  color: #FDE68A;
+  box-shadow: var(--shadow-pill), inset 0 0 0 calc(1.5 * var(--u)) #F5BA13;
+}
+
+/* ── Botones CTA del Hero sobre card-b (Verde pino) ──────────────────────── */
+.kibo-page.kibo-christmas .hero__ctas .btn:first-child {
+  background: #B91C1C;
+  color: #FFFFFF;
+  box-shadow: inset 0 0 0 1.5px rgba(253, 230, 138, 0.45), 0 10px 24px -8px rgba(185, 28, 28, 0.55);
+}
+
+.kibo-page.kibo-christmas .hero__ctas .btn:first-child .btn__ico {
+  background: #FDE68A;
+  color: #991B1B;
+}
+
+.kibo-page.kibo-christmas .hero__ctas .btn:first-child:hover {
+  background: #991B1B;
+  color: #FDE68A;
+  box-shadow: inset 0 0 0 1.5px #FDE68A, 0 12px 26px -6px rgba(185, 28, 28, 0.65);
+}
+
+.kibo-page.kibo-christmas .hero__ctas .btn:nth-child(2) {
+  background: rgba(11, 51, 27, 0.88);
+  color: #FFFFFF;
+  box-shadow: inset 0 0 0 1.5px rgba(253, 230, 138, 0.65);
+}
+
+.kibo-page.kibo-christmas .hero__ctas .btn:nth-child(2):hover {
+  background: #F5BA13;
+  color: #14532D;
+  box-shadow: inset 0 0 0 1.5px #F5BA13, 0 10px 24px -6px rgba(245, 186, 19, 0.45);
+}
+
+/* ── Gorros Navideños Sincronizados sobre Kira y Jack ────────────────────── */
+.kibo-page.kibo-christmas .xmas-hat {
+  position: absolute;
+  height: auto;
+  max-width: none;
+  pointer-events: none;
+  user-select: none;
+  z-index: 4;
+  filter: drop-shadow(0 6px 10px rgba(29, 29, 31, 0.22));
+}
+
+/* 1. Kira Hero (dentro de .dog -> hereda tilt 3D, respiración, parallax y kibo-bump) */
+.kibo-page.kibo-christmas .dog {
+  overflow: visible;
+}
+
+.kibo-page.kibo-christmas .xmas-hat--hero-kira {
+  width: 45%;
+  top: -7.5%;
+  left: 55.5%;
+  transform: translateX(-50%) rotate(11deg);
+}
+
+/* 2. Kira con suéter verde en Manifiesto (dentro de .mf__pup -> hereda parallax) */
+.kibo-page.kibo-christmas .mf__pup {
+  overflow: visible;
+}
+
+.kibo-page.kibo-christmas .xmas-hat--sweater-kira {
+  width: 50%;
+  top: -1.5%;
+  left: 54%;
+  transform: translateX(-50%) rotate(10deg);
+}
+
+/* 3. Jack asomándose sobre Recetas (dentro de .rc__perch -> hereda data-reveal="rise") */
+.kibo-page.kibo-christmas .rc__perch {
+  overflow: visible;
+}
+
+.kibo-page.kibo-christmas .xmas-hat--recipes-jack {
+  width: 45%;
+  top: 13%;
+  left: 54%;
+  transform: translateX(-50%) rotate(9deg);
+}
+
+/* 4. Kira asomándose sobre Reseñas (dentro de .rv__perch -> hereda data-reveal="rise") */
+.kibo-page.kibo-christmas .rv__perch {
+  overflow: visible;
+}
+
+.kibo-page.kibo-christmas .xmas-hat--reviews-kira {
+  width: 52%;
+  top: -19%;
+  left: 55%;
+  transform: translateX(-50%) rotate(10deg);
+}
+
+/* 5. Jack asomándose en Reseñas (dentro de .rv__peek -> hereda data-scroll="peek") */
+.kibo-page.kibo-christmas .rv__peek {
+  overflow: visible;
+}
+
+.kibo-page.kibo-christmas .xmas-hat--peek-jack {
+  width: 52%;
+  top: -17%;
+  left: 54%;
+  transform: translateX(-50%) rotate(9deg);
+}
+
+/* ── Secciones Intermedias (Manifiesto, Recetas, Club Patitas, Reseñas) ──── */
+.kibo-page.kibo-christmas .kicker__dot {
+  background: #B91C1C;
+}
+
+.kibo-page.kibo-christmas .sec--manifesto .hl {
+  background: linear-gradient(180deg, transparent 58%, rgba(254, 202, 202, 0.85) 58%);
+  color: #14532D;
+}
+
+.kibo-page.kibo-christmas .rc--feat {
+  background: linear-gradient(170deg, #0B331B 0%, #14532D 45%, #166534 80%, #1B7A43 100%);
+}
+
+.kibo-page.kibo-christmas .sec--recipes .btn--ghost {
+  border-color: rgba(20, 83, 45, 0.25);
+  color: #14532D;
+}
+
+.kibo-page.kibo-christmas .sec--recipes .btn--ghost:hover {
+  background: #14532D;
+  border-color: #14532D;
+  color: #FDE68A;
+}
+
+.kibo-page.kibo-christmas .sec--photo-b .btn--ink {
+  background: #B91C1C;
+  color: #FFFFFF;
+}
+
+.kibo-page.kibo-christmas .sec--photo-b .btn--ink:hover {
+  background: #991B1B;
+  color: #FDE68A;
+}
+
+.kibo-page.kibo-christmas .sec--reviews.card--green {
+  background: linear-gradient(108deg, #0B331B 0%, #14532D 45%, #166534 80%, #1B7A43 100%);
+}
+
+.kibo-page.kibo-christmas .sec--reviews .rv__stars {
+  color: #F5BA13;
+}
+
+/* ── Footer Monumental sobre Verde Pino (--frame: #14532D) ───────────────── */
+.kibo-page.kibo-christmas .foot__claim {
+  color: #FFFFFF;
+}
+
+.kibo-page.kibo-christmas .foot__claim span {
+  color: #FDE68A;
+}
+
+.kibo-page.kibo-christmas .foot__links a {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.kibo-page.kibo-christmas .foot__links a:hover {
+  color: #FDE68A;
+}
+
+.kibo-page.kibo-christmas .foot__ico {
+  color: #FDE68A;
+  box-shadow: inset 0 0 0 1.5px rgba(253, 230, 138, 0.45);
+}
+
+.kibo-page.kibo-christmas .foot__ico:hover {
+  background: #B91C1C;
+  color: #FFFFFF;
+  box-shadow: inset 0 0 0 1.5px #B91C1C;
+}
+
+.kibo-page.kibo-christmas .foot__wm {
+  color: #F5BA13;
+  text-shadow: 0 12px 34px rgba(0, 0, 0, 0.22);
+}
+
+/* ── Ajustes Responsive Móvil ────────────────────────────────────────────── */
+@media (max-width: 640px) {
+  .kibo-page.kibo-christmas .card-b {
+    background: linear-gradient(180deg, #166534 0%, #14532D 45%, #0B331B 100%);
+  }
+
+  .kibo-page.kibo-christmas .xmas-hat--hero-kira {
+    width: 39%;
+    top: -3.5%;
+    left: 54.5%;
+  }
+
+  .kibo-page.kibo-christmas .xmas-holly {
+    width: 78px;
+    opacity: 0.85;
+  }
+
+  .kibo-page.kibo-christmas .xmas-holly--bl {
+    opacity: 0.6;
+  }
+}

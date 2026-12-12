@@ -22,12 +22,13 @@ export const ACTIVE_SEASONAL_THEME = SEASONAL_THEMES.CHRISTMAS;
  */
 export const SEASONAL_THEME_SCOPES = {
   catalog: true,
-  publicSite: false,
+  publicSite: true,
 };
 
 export const CHRISTMAS_ASSETS = {
   kiraAvatar: '/images/christmas/kira-avatar-navidad.webp',
   jackAvatar: '/images/christmas/jack-avatar-navidad.webp',
+  santaHatAlpha: '/images/christmas/santa-hat-alpha.webp',
 };
 
 /**
