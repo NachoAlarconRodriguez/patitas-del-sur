@@ -17,7 +17,6 @@ import { LogoSantaHatOverlay } from '../components/catalog/CatalogChristmasDecor
 import {
   HeroCornerHolly,
   HeroGentleSnow,
-  MascotSantaHat,
 } from '../components/home/HomeChristmasDecor';
 import '../styles/homeChristmas.css';
 
@@ -89,6 +88,12 @@ export default function HomeView({
   const navigate = useNavigate();
   const location = useLocation();
   const isChristmas = isChristmasThemeActive('publicSite', location.search);
+  const heroKiraSrc = isChristmas
+    ? CHRISTMAS_ASSETS.kiraHero
+    : '/images/kira_hero_still_alpha.png?v=5';
+  const heroKiraSrcRef = useRef(heroKiraSrc);
+  heroKiraSrcRef.current = heroKiraSrc;
+  const reloadHeroCanvasImgRef = useRef(null);
   const cached = getCachedProducts();
   const [allProducts, setAllProducts] = useState(cached || FALLBACK_PRODUCTS);
   const [hiddenProducts, setHiddenProducts] = useState(getHiddenProductIdentifiers);
@@ -108,6 +113,12 @@ export default function HomeView({
   const rvTrackRef = useRef(null);
   const rvStadiumRef = useRef(null);
   const rvPeekRef = useRef(null);
+
+  useEffect(() => {
+    if (reloadHeroCanvasImgRef.current) {
+      reloadHeroCanvasImgRef.current(heroKiraSrc);
+    }
+  }, [heroKiraSrc]);
 
   // Sync products from Supabase
   useEffect(() => {
@@ -482,19 +493,26 @@ export default function HomeView({
       }
       fctx = canvas.getContext('2d');
 
-      const img = new Image();
-      img.decoding = 'async';
-      img.onload = () => {
-        if (decodeCancelled) return;
-        stillImg = img;
-        dog.ready = true;
-        dog.enabled = true;
-        fctx.clearRect(0, 0, STAGE_W, STAGE_H);
-        fctx.drawImage(stillImg, 0, 0, STAGE_W, STAGE_H);
-        drawKiraEyes(0, 0, 0);
-        dogEl.classList.add('has-video');
+      let activeLoadToken = 0;
+      const loadHeroCanvasImage = (srcUrl) => {
+        const token = ++activeLoadToken;
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = () => {
+          if (decodeCancelled || token !== activeLoadToken) return;
+          stillImg = img;
+          lastEyeKey = '';
+          dog.ready = true;
+          dog.enabled = true;
+          fctx.clearRect(0, 0, STAGE_W, STAGE_H);
+          fctx.drawImage(stillImg, 0, 0, STAGE_W, STAGE_H);
+          drawKiraEyes(dog.eyeCurX || 0, dog.eyeCurY || 0, 0);
+          dogEl.classList.add('has-video');
+        };
+        img.src = srcUrl;
       };
-      img.src = '/images/kira_hero_still_alpha.png?v=5';
+      reloadHeroCanvasImgRef.current = loadHeroCanvasImage;
+      loadHeroCanvasImage(heroKiraSrcRef.current);
     }
 
     const enableDog = () => {
@@ -997,6 +1015,7 @@ export default function HomeView({
 
     return () => {
       decodeCancelled = true;
+      reloadHeroCanvasImgRef.current = null;
       cancelAnimationFrame(rafId);
       clearTimeout(introTimer);
       clearTimeout(failsafeTimer);
@@ -1265,13 +1284,12 @@ export default function HomeView({
                   >
                     <img
                       className="dog__still"
-                      src="/images/kira_hero_still_alpha.png?v=5"
+                      src={heroKiraSrc}
                       alt="Kira, embajadora de Patitas del Sur"
                       width="800"
                       height="1000"
                       decoding="async"
                     />
-                    {isChristmas && <MascotSantaHat variant="hero-kira" />}
                     <span ref={kiraHeadRef} className="dog__head" aria-hidden="true" />
                   </div>
                 </div>
@@ -1429,14 +1447,13 @@ export default function HomeView({
             </div>
             <figure className="mf__pup" data-scroll="parallax" data-ph="Kira con suéter">
               <img
-                src="/images/kira_sweater_alpha.png?v=2"
+                src={isChristmas ? CHRISTMAS_ASSETS.kiraSweater : '/images/kira_sweater_alpha.png?v=2'}
                 alt="Kira, Samoyedo de Patitas del Sur con suéter"
                 width="770"
                 height="1115"
                 loading="lazy"
                 decoding="async"
               />
-              {isChristmas && <MascotSantaHat variant="sweater-kira" />}
             </figure>
           </div>
 
@@ -1522,14 +1539,13 @@ export default function HomeView({
 
           <figure className="rc__perch" data-reveal="rise" aria-hidden="true">
             <img
-              src="/images/jack_perch_alpha.png?v=2"
+              src={isChristmas ? CHRISTMAS_ASSETS.jackPerch : '/images/jack_perch_alpha.png?v=2'}
               alt="Jack asomándose sobre las recetas"
               width="1024"
               height="1024"
               loading="lazy"
               decoding="async"
             />
-            {isChristmas && <MascotSantaHat variant="recipes-jack" />}
           </figure>
 
           <ul className="rc-grid" data-reveal="stagger">
@@ -1814,14 +1830,13 @@ export default function HomeView({
 
           <figure className="rv__perch" data-reveal="rise" aria-hidden="true">
             <img
-              src="/images/kira_perch_alpha.png?v=1"
+              src={isChristmas ? CHRISTMAS_ASSETS.kiraPerch : '/images/kira_perch_alpha.png?v=1'}
               alt="Kira asomándose sobre las reseñas"
               width="900"
               height="618"
               loading="lazy"
               decoding="async"
             />
-            {isChristmas && <MascotSantaHat variant="reviews-kira" />}
           </figure>
 
           <div className="rv__box">
@@ -1913,14 +1928,13 @@ export default function HomeView({
               data-ph="Jack asomándose"
             >
               <img
-                src="/images/jack_peek_alpha.png?v=1"
+                src={isChristmas ? CHRISTMAS_ASSETS.jackPeek : '/images/jack_peek_alpha.png?v=1'}
                 alt="Jack asomándose"
                 width="882"
                 height="773"
                 loading="lazy"
                 decoding="async"
               />
-              {isChristmas && <MascotSantaHat variant="peek-jack" />}
             </figure>
           </div>
         </section>

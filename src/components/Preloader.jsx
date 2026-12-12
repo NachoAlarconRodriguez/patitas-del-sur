@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { CHRISTMAS_ASSETS, isChristmasThemeActive } from '../config/seasonalTheme';
 
 export default function Preloader({ onLoaded }) {
   const [progress, setProgress] = useState(12);
@@ -27,7 +28,9 @@ export default function Preloader({ onLoaded }) {
         const heroImg = new Image();
         heroImg.onload = () => resolve();
         heroImg.onerror = () => resolve();
-        heroImg.src = '/images/kira_hero_still_alpha.png?v=5';
+        heroImg.src = isChristmasThemeActive('publicSite', window.location.search)
+          ? CHRISTMAS_ASSETS.kiraHero
+          : '/images/kira_hero_still_alpha.png?v=5';
         if (heroImg.complete) {
           resolve();
         }

@@ -1,5 +1,4 @@
 import React from 'react';
-import { CHRISTMAS_ASSETS } from '../../config/seasonalTheme';
 
 const SNOWFLAKES = [
   { left: '6%', size: 5, dur: '11s', delay: '-2s', opacity: 0.45, drift: '14px' },
@@ -154,24 +153,5 @@ export function HeroGentleSnow({ variant = 'light' }) {
         />
       ))}
     </div>
-  );
-}
-
-/**
- * Gorro de Navidad realista transparente sincronizado dentro del contenedor
- * animado de cada mascota (hereda tilt 3D, respiración, parallax y reveals).
- */
-export function MascotSantaHat({ variant }) {
-  return (
-    <img
-      src={CHRISTMAS_ASSETS.santaHatAlpha}
-      alt=""
-      aria-hidden="true"
-      width="512"
-      height="414"
-      loading={variant === 'hero-kira' ? 'eager' : 'lazy'}
-      decoding="async"
-      className={`xmas-hat xmas-hat--${variant}`}
-    />
   );
 }

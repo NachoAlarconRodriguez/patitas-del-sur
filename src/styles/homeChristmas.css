@@ -226,77 +226,6 @@
   box-shadow: inset 0 0 0 1.5px #F5BA13, 0 10px 24px -6px rgba(245, 186, 19, 0.45);
 }
 
-/* ── Gorros Navideños Sincronizados sobre Kira y Jack ────────────────────── */
-.kibo-page.kibo-christmas .xmas-hat {
-  position: absolute;
-  height: auto;
-  max-width: none;
-  pointer-events: none;
-  user-select: none;
-  z-index: 4;
-  filter: drop-shadow(0 6px 10px rgba(29, 29, 31, 0.22));
-}
-
-/* 1. Kira Hero (dentro de .dog -> hereda tilt 3D, respiración, parallax y kibo-bump) */
-.kibo-page.kibo-christmas .dog {
-  overflow: visible;
-}
-
-.kibo-page.kibo-christmas .xmas-hat--hero-kira {
-  width: 45%;
-  top: -7.5%;
-  left: 55.5%;
-  transform: translateX(-50%) rotate(11deg);
-}
-
-/* 2. Kira con suéter verde en Manifiesto (dentro de .mf__pup -> hereda parallax) */
-.kibo-page.kibo-christmas .mf__pup {
-  overflow: visible;
-}
-
-.kibo-page.kibo-christmas .xmas-hat--sweater-kira {
-  width: 50%;
-  top: -1.5%;
-  left: 54%;
-  transform: translateX(-50%) rotate(10deg);
-}
-
-/* 3. Jack asomándose sobre Recetas (dentro de .rc__perch -> hereda data-reveal="rise") */
-.kibo-page.kibo-christmas .rc__perch {
-  overflow: visible;
-}
-
-.kibo-page.kibo-christmas .xmas-hat--recipes-jack {
-  width: 45%;
-  top: 13%;
-  left: 54%;
-  transform: translateX(-50%) rotate(9deg);
-}
-
-/* 4. Kira asomándose sobre Reseñas (dentro de .rv__perch -> hereda data-reveal="rise") */
-.kibo-page.kibo-christmas .rv__perch {
-  overflow: visible;
-}
-
-.kibo-page.kibo-christmas .xmas-hat--reviews-kira {
-  width: 52%;
-  top: -19%;
-  left: 55%;
-  transform: translateX(-50%) rotate(10deg);
-}
-
-/* 5. Jack asomándose en Reseñas (dentro de .rv__peek -> hereda data-scroll="peek") */
-.kibo-page.kibo-christmas .rv__peek {
-  overflow: visible;
-}
-
-.kibo-page.kibo-christmas .xmas-hat--peek-jack {
-  width: 52%;
-  top: -17%;
-  left: 54%;
-  transform: translateX(-50%) rotate(9deg);
-}
-
 /* ── Secciones Intermedias (Manifiesto, Recetas, Club Patitas, Reseñas) ──── */
 .kibo-page.kibo-christmas .kicker__dot {
   background: #B91C1C;
@@ -377,12 +306,6 @@
 @media (max-width: 640px) {
   .kibo-page.kibo-christmas .card-b {
     background: linear-gradient(180deg, #166534 0%, #14532D 45%, #0B331B 100%);
-  }
-
-  .kibo-page.kibo-christmas .xmas-hat--hero-kira {
-    width: 39%;
-    top: -3.5%;
-    left: 54.5%;
   }
 
   .kibo-page.kibo-christmas .xmas-holly {

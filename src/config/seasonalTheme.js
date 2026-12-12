@@ -28,7 +28,11 @@ export const SEASONAL_THEME_SCOPES = {
 export const CHRISTMAS_ASSETS = {
   kiraAvatar: '/images/christmas/kira-avatar-navidad.webp',
   jackAvatar: '/images/christmas/jack-avatar-navidad.webp',
-  santaHatAlpha: '/images/christmas/santa-hat-alpha.webp',
+  kiraHero: '/images/christmas/kira-hero-navidad-alpha.webp',
+  kiraSweater: '/images/christmas/kira-sweater-navidad-alpha.webp',
+  jackPerch: '/images/christmas/jack-perch-navidad-alpha.webp',
+  kiraPerch: '/images/christmas/kira-perch-navidad-alpha.webp',
+  jackPeek: '/images/christmas/jack-peek-navidad-alpha.webp',
 };
 
 /**
