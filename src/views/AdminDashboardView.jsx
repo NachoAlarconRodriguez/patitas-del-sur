@@ -374,12 +374,6 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
   // Slide activo del Carrusel de Gráficos (0 a 6)
   const [currentChartSlide, setCurrentChartSlide] = useState(0);
 
-  // Estado para expandir/colapsar productos en las tarjetas PWA de pedidos
-  const [expandedOrderCards, setExpandedOrderCards] = useState({});
-
-  // Estado para expandir/colapsar tarjetas completas de pedidos en la PWA (por defecto todas contraídas)
-  const [expandedOrders, setExpandedOrders] = useState({});
-
   // Datasets State
   const [orders, setOrders] = useState(INITIAL_ORDERS);
   const [customers, setCustomers] = useState(INITIAL_CUSTOMERS);
@@ -9783,10 +9777,6 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                 setMobileRepartoFilter={setMobileRepartoFilter}
                 mobileOrderSearch={mobileOrderSearch}
                 setMobileOrderSearch={setMobileOrderSearch}
-                expandedOrders={expandedOrders}
-                setExpandedOrders={setExpandedOrders}
-                expandedOrderCards={expandedOrderCards}
-                setExpandedOrderCards={setExpandedOrderCards}
                 selectedOrderModal={selectedOrderModal}
                 onRetrySync={() => handleManualRefresh()}
                 onToggleDriverGpsOrigin={handleToggleDriverGpsOrigin}
@@ -14501,24 +14491,27 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
       )}
 
       {/* ========================================================================= */}
-      {/* DRAWER LATERAL: DETALLE DE PEDIDO & CLIENTE (FinSet Bento UI)             */}
+      {/* POP-UP FULLSCREEN MÓVIL / DRAWER LATERAL ESCRITORIO: DETALLE DE PEDIDO    */}
       {/* ========================================================================= */}
       {selectedOrderModal && (
         <div
-          data-drawer="true"
-          className="fixed inset-0 z-50 overflow-hidden bg-slate-950/40 backdrop-blur-xs animate-in fade-in duration-200 flex justify-end"
+          data-fullscreen-modal="true"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Detalle del pedido ${selectedOrderModal.id}`}
+          className="fixed inset-0 z-[60] overflow-hidden bg-[#F8FAFC] md:bg-slate-950/40 md:backdrop-blur-xs animate-in fade-in duration-200 flex md:justify-end"
           onClick={() => setSelectedOrderModal(null)}
         >
           <div
-            className="w-full sm:w-[500px] md:w-[560px] h-full bg-[#F8FAFC] shadow-2xl flex flex-col border-l border-[#EAECEF] text-[#111827] animate-in slide-in-from-right duration-300 font-sans"
+            className="w-full md:w-[560px] h-[100dvh] bg-[#F8FAFC] md:shadow-2xl flex flex-col border-0 md:border-l md:border-[#EAECEF] text-[#111827] animate-in fade-in zoom-in-[0.98] md:zoom-in-100 md:slide-in-from-right duration-200 font-sans"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header Drawer */}
             <div
-              className="px-5 sm:px-6 pb-4 bg-white border-b border-[#EAECEF] flex items-center justify-between shrink-0"
-              style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))' }}
+              className="px-4 sm:px-6 pb-3.5 bg-white border-b border-[#EAECEF] flex items-center justify-between gap-2 shrink-0"
+              style={{ paddingTop: 'max(0.875rem, env(safe-area-inset-top))' }}
             >
-              <div className="flex items-center gap-3.5 min-w-0">
+              <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-2xl bg-[#FEF3C7] text-[#D97706] border border-[#FDE68A]/60 flex items-center justify-center shrink-0">
                   <ShoppingBag className="w-5 h-5" />
                 </div>
@@ -14553,16 +14546,16 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
               <button
                 type="button"
                 onClick={() => setSelectedOrderModal(null)}
-                className="w-10 h-10 rounded-full bg-[#F8FAFC] hover:bg-slate-100 border border-[#EAECEF] text-slate-500 hover:text-[#111827] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-[#F8FAFC] hover:bg-slate-100 border border-[#EAECEF] text-slate-600 hover:text-[#111827] flex items-center justify-center transition-colors cursor-pointer shrink-0 active:scale-95"
                 title="Cerrar panel"
                 aria-label="Cerrar panel"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
             {/* Scrollable Body */}
-            <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
+            <div className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain p-4 sm:p-6 space-y-4">
               {/* Banner de Estado de Checkout Mercado Pago (Abandonado / En curso / Rechazado / Aprobado) */}
               {(() => {
                 const mpPayInfo = getOrderPaymentStatus(selectedOrderModal);
@@ -19496,7 +19489,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
       {selectedProductPreview && (
         <div
           onClick={() => setSelectedProductPreview(null)}
-          className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200"
+          className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[80] flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200"
         >
           <div
             onClick={(e) => e.stopPropagation()}
