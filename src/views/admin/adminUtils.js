@@ -1167,9 +1167,47 @@ export const getDynamicGreeting = (user, adminEmail) => {
   return `¡Buenas noches, ${name}! 🌙`;
 };
 
+const isPlaceholderProductImage = (url) => {
+  if (!url || typeof url !== 'string') return true;
+  const trimmed = url.trim();
+  if (!trimmed) return true;
+  return (
+    trimmed === '/images/product-placeholder.webp' ||
+    trimmed.includes('photo-1568640347023-a616a30bc3bd')
+  );
+};
+
+const pickLoadedProductImage = (product) => {
+  if (!product || typeof product !== 'object') return null;
+  if (!isPlaceholderProductImage(product.image)) return product.image.trim();
+  if (Array.isArray(product.images)) {
+    const valid = product.images.find((img) => !isPlaceholderProductImage(img));
+    if (valid) return valid.trim();
+  }
+  return null;
+};
+
 // Resolver packshots de productos por nombre (fallback)
-export const getProductImage = (itemName = '') => {
+export const getProductImage = (itemName = '', brand = '') => {
   const lower = String(itemName || '').toLowerCase();
+  const brandLower = String(brand || '').toLowerCase();
+  if (lower.includes('freshwater') || (brandLower.includes('acana') && lower.includes('fish'))) {
+    return '/images/acana_freshwater_fish.png';
+  }
+  if (
+    lower.includes('light & fit') ||
+    lower.includes('light and fit') ||
+    (brandLower.includes('acana') && (lower.includes('light') || lower.includes('fit')))
+  ) {
+    return '/images/acana_light_fit.png';
+  }
+  if (
+    lower.includes('free run') ||
+    lower.includes('poultry') ||
+    (brandLower.includes('acana') && lower.includes('pollo'))
+  ) {
+    return '/images/acana_poultry.png';
+  }
   if (lower.includes('pollo') || lower.includes('chicken')) return '/images/bravery_chicken.jpg';
   if (lower.includes('cordero') || lower.includes('lamb')) return '/images/bravery_lamb.jpg';
   if (lower.includes('salmón') || lower.includes('salmon') || lower.includes('bravery')) return '/images/bravery_salmon.jpg';
@@ -1189,29 +1227,32 @@ export const resolveProductImage = (itemOrName, inventoryList = []) => {
     const matched = (inventoryList || []).find(
       (p) => p && String(p.name || '').trim().toLowerCase() === cleanName
     );
-    if (matched?.image) return matched.image;
-    if (Array.isArray(matched?.images) && matched.images[0]) return matched.images[0];
-    return getProductImage(itemOrName);
+    const matchedImg = pickLoadedProductImage(matched);
+    if (matchedImg) return matchedImg;
+    return getProductImage(itemOrName, matched?.brand || '');
   }
 
-  if (itemOrName.image) return itemOrName.image;
-  if (Array.isArray(itemOrName.images) && itemOrName.images[0]) return itemOrName.images[0];
+  const directImg = pickLoadedProductImage(itemOrName);
+  if (directImg) return directImg;
 
   const targetId = itemOrName.productId || itemOrName.product_id || itemOrName.id;
   if (targetId && Array.isArray(inventoryList)) {
     const byId = inventoryList.find((p) => p && p.id === targetId);
-    if (byId?.image) return byId.image;
-    if (Array.isArray(byId?.images) && byId.images[0]) return byId.images[0];
+    const byIdImg = pickLoadedProductImage(byId);
+    if (byIdImg) return byIdImg;
   }
 
   const targetName = String(itemOrName.name || itemOrName.product_name || '').trim().toLowerCase();
   if (targetName && Array.isArray(inventoryList)) {
     const byName = inventoryList.find((p) => p && String(p.name || '').trim().toLowerCase() === targetName);
-    if (byName?.image) return byName.image;
-    if (Array.isArray(byName?.images) && byName.images[0]) return byName.images[0];
+    const byNameImg = pickLoadedProductImage(byName);
+    if (byNameImg) return byNameImg;
   }
 
-  return getProductImage(itemOrName.name || itemOrName.product_name || '');
+  return getProductImage(
+    itemOrName.name || itemOrName.product_name || '',
+    itemOrName.brand || ''
+  );
 };
 
 // Normaliza teléfono chileno de un pedido (customerPhone || phone) para enlaces wa.me y tel:

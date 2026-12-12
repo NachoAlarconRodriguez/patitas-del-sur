@@ -246,7 +246,6 @@ import {
   formatElapsedCheckoutAge,
   isOrderOperational,
   getDynamicGreeting,
-  getProductImage,
   resolveProductImage,
   getOrderCustomerPhoneDigits,
 } from './admin/adminUtils.js';
@@ -3821,7 +3820,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
     const requestedQty = Number(qtyToAdd || quantityToAdd || 1);
     const chosenQty = Math.max(1, Math.min(remainingStock, requestedQty));
     const unitPrice = Number(prod.price ?? prod.salePrice ?? 0);
-    const prodImg = prod.image || (Array.isArray(prod.images) && prod.images[0]) || getProductImage(prod.name);
+    const prodImg = resolveProductImage(prod, inventory);
 
     const existingIndex = manualOrderItems.findIndex(
       (it) => it.productId === prod.id && it.weight === chosenWeight
@@ -10977,8 +10976,14 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                                 }`}
                             >
                               <img
-                                src={getProductImage(prod.name)}
+                                src={resolveProductImage(prod, inventory)}
                                 alt={prod.name}
+                                loading="lazy"
+                                onError={(e) => {
+                                  if (e.currentTarget.dataset.fallbackApplied) return;
+                                  e.currentTarget.dataset.fallbackApplied = '1';
+                                  e.currentTarget.src = '/images/product-placeholder.webp';
+                                }}
                                 className="max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-300"
                               />
                               {/* Format Pill & Carousel Badge */}
@@ -11315,8 +11320,14 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                                 <td className="py-3.5 px-4 min-w-[270px] sm:min-w-[340px]">
                                   <div className="flex items-center gap-3">
                                     <img
-                                      src={getProductImage(prod.name)}
+                                      src={resolveProductImage(prod, inventory)}
                                       alt={prod.name}
+                                      loading="lazy"
+                                      onError={(e) => {
+                                        if (e.currentTarget.dataset.fallbackApplied) return;
+                                        e.currentTarget.dataset.fallbackApplied = '1';
+                                        e.currentTarget.src = '/images/product-placeholder.webp';
+                                      }}
                                       className="w-11 h-11 rounded-xl object-contain bg-[#F8FAFC] border border-[#EAECEF] p-1 shrink-0 group-hover:scale-105 transition-transform"
                                     />
                                     <div className="min-w-0 flex-1">
@@ -15510,7 +15521,6 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
         onUpdateItemQty={handleUpdateManualOrderItemQty}
         onRemoveItem={handleRemoveProductFromManualOrder}
         getProductStock={getProductStock}
-        getProductImage={getProductImage}
         calculateRouteDeliveryInfo={calculateRouteDeliveryInfo}
         detectCommuneFromAddress={detectCommuneFromAddress}
         getSingleOrderNavigationUrl={getSingleOrderNavigationUrl}
@@ -19625,8 +19635,13 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
               {/* Product Header Strip */}
               <div className="flex items-center gap-4 p-4 rounded-2xl bg-slate-50 border border-slate-200/80">
                 <img
-                  src={getProductImage(selectedProductInvoicesModal.name)}
+                  src={resolveProductImage(selectedProductInvoicesModal, inventory)}
                   alt={selectedProductInvoicesModal.name}
+                  onError={(e) => {
+                    if (e.currentTarget.dataset.fallbackApplied) return;
+                    e.currentTarget.dataset.fallbackApplied = '1';
+                    e.currentTarget.src = '/images/product-placeholder.webp';
+                  }}
                   className="w-14 h-14 object-contain bg-white rounded-xl border border-slate-200 p-1 shrink-0"
                 />
                 <div className="flex-1 min-w-0">
@@ -21752,8 +21767,13 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
             {/* Product Summary */}
             <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center gap-3">
               <img
-                src={getProductImage(deleteProductConfirm.name)}
+                src={resolveProductImage(deleteProductConfirm, inventory)}
                 alt={deleteProductConfirm.name}
+                onError={(e) => {
+                  if (e.currentTarget.dataset.fallbackApplied) return;
+                  e.currentTarget.dataset.fallbackApplied = '1';
+                  e.currentTarget.src = '/images/product-placeholder.webp';
+                }}
                 className="w-12 h-12 object-contain bg-white rounded-xl border border-slate-200 p-1 shrink-0"
               />
               <div className="min-w-0 flex-1">

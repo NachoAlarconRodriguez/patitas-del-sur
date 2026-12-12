@@ -22,7 +22,7 @@ import {
   formatCLP,
   getProductUnitCostNetoTotal,
   getProductUnitCostWithIva,
-  getProductImage,
+  resolveProductImage,
 } from '../adminUtils';
 
 /**
@@ -120,8 +120,13 @@ export default function ProductSalesHistoryModal({
           <div className="flex items-center gap-3.5">
             <div className="w-12 h-12 rounded-2xl bg-white border border-slate-200 p-1.5 shadow-xs shrink-0 flex items-center justify-center">
               <img
-                src={getProductImage(prod.name)}
+                src={resolveProductImage(prod, inventory)}
                 alt={prod.name}
+                onError={(e) => {
+                  if (e.currentTarget.dataset.fallbackApplied) return;
+                  e.currentTarget.dataset.fallbackApplied = '1';
+                  e.currentTarget.src = '/images/product-placeholder.webp';
+                }}
                 className="max-h-full max-w-full object-contain"
               />
             </div>

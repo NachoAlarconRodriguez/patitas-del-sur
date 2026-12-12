@@ -28,6 +28,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import AdminDatePicker from '../../../components/AdminDatePicker';
+import { resolveProductImage } from '../adminUtils';
 
 const normalizeText = (val) =>
   String(val || '')
@@ -107,7 +108,6 @@ export default function ManualOrderModal({
   onUpdateItemQty,
   onRemoveItem,
   getProductStock,
-  getProductImage,
   calculateRouteDeliveryInfo,
   detectCommuneFromAddress,
   getSingleOrderNavigationUrl,
@@ -177,9 +177,9 @@ export default function ManualOrderModal({
           Array.isArray(p.weights) && p.weights.length > 0
             ? p.weights
             : [p.format || p.weights || 'Estándar'],
-        image: p.image || (Array.isArray(p.images) && p.images[0]) || getProductImage(p.name),
+        image: resolveProductImage(p, inventory),
       }));
-  }, [inventory, fallbackProducts, getProductImage]);
+  }, [inventory, fallbackProducts]);
 
   const matchesOrderPetType = (p, filter) => {
     if (!filter || filter === 'todos') return true;
