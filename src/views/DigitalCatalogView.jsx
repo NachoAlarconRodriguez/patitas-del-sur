@@ -30,11 +30,10 @@ import {
   evaluateSmartDeliverySchedule,
 } from '../services/dispatchService';
 import { formatCLP } from '../utils/formatters';
-import { isChristmasThemeActive } from '../config/seasonalTheme';
+import { CHRISTMAS_ASSETS, isChristmasThemeActive } from '../config/seasonalTheme';
 import {
   ChristmasTopGarland,
   LogoSantaHatOverlay,
-  ChristmasCatalogBanner,
 } from '../components/catalog/CatalogChristmasDecor';
 
 const normalizeText = (value) =>
@@ -594,9 +593,6 @@ export default function DigitalCatalogView({
             </div>
           </div>
 
-          {/* Banner navideño siempre visible (Kira & Jack con gorros) en flujo normal */}
-          {isChristmas && <ChristmasCatalogBanner />}
-
           {/* Toast sutil de enlace copiado */}
           {shareToast && (
             <div
@@ -613,8 +609,20 @@ export default function DigitalCatalogView({
           {needsPetSelection && (
             <div className="flex items-center justify-center gap-3 pt-1.5 pb-1" role="group" aria-label="Seleccionar mascota">
               {[
-                { id: 'perros', label: 'Perros', emoji: '🐶' },
-                { id: 'gatos', label: 'Gatos', emoji: '🐱' },
+                {
+                  id: 'perros',
+                  label: 'Perros',
+                  emoji: '🐶',
+                  christmasAvatar: CHRISTMAS_ASSETS.kiraAvatar,
+                  christmasAlt: 'Kira con gorro de Navidad',
+                },
+                {
+                  id: 'gatos',
+                  label: 'Gatos',
+                  emoji: '🐱',
+                  christmasAvatar: CHRISTMAS_ASSETS.jackAvatar,
+                  christmasAlt: 'Jack con gorro de Navidad',
+                },
               ].map((tab) => {
                 const isActive = petFilter === tab.id;
                 return (
@@ -623,15 +631,33 @@ export default function DigitalCatalogView({
                     type="button"
                     aria-pressed={isActive}
                     onClick={() => handlePetChange(tab.id)}
-                    className={`w-[92px] h-[92px] sm:w-[96px] sm:h-[96px] rounded-2xl bg-white text-[#1D1D1F] border-2 shadow-sm flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95 ${
+                    className={`rounded-2xl border-2 shadow-sm flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95 group ${
                       isChristmas
-                        ? 'border-[#14532D]/35 hover:border-[#B91C1C] hover:bg-[#FEF2F2]/60'
-                        : 'border-[#F5BA13]/75 hover:border-[#F5BA13] hover:bg-[#FEF3C7]/45'
+                        ? isActive
+                          ? 'w-[108px] h-[108px] sm:w-[116px] sm:h-[114px] bg-[#14532D] text-[#FDE68A] border-[#14532D] shadow-md'
+                          : 'w-[108px] h-[108px] sm:w-[116px] sm:h-[114px] bg-white text-[#14532D] border-[#14532D]/25 hover:bg-[#14532D] hover:text-[#FDE68A] hover:border-[#14532D]'
+                        : 'w-[92px] h-[92px] sm:w-[96px] sm:h-[96px] bg-white text-[#1D1D1F] border-[#F5BA13]/75 hover:border-[#F5BA13] hover:bg-[#FEF3C7]/45'
                     }`}
                   >
-                    <span className="text-[30px] sm:text-[32px] leading-none" aria-hidden="true">
-                      {tab.emoji}
-                    </span>
+                    {isChristmas ? (
+                      <img
+                        src={tab.christmasAvatar}
+                        alt={tab.christmasAlt}
+                        width="60"
+                        height="60"
+                        loading="eager"
+                        decoding="async"
+                        className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full object-cover bg-[#FAF3E0] transition-transform duration-200 group-hover:scale-105 ${
+                          isActive
+                            ? 'ring-2 ring-[#FDE68A] shadow-xs'
+                            : 'ring-2 ring-[#FDE68A]/90 group-hover:ring-[#FDE68A]'
+                        }`}
+                      />
+                    ) : (
+                      <span className="text-[30px] sm:text-[32px] leading-none" aria-hidden="true">
+                        {tab.emoji}
+                      </span>
+                    )}
                     <span className="text-[13px] font-black tracking-tight leading-none">
                       {tab.label}
                     </span>
@@ -662,8 +688,20 @@ export default function DigitalCatalogView({
               aria-label="Seleccionar mascota"
             >
               {[
-                { id: 'perros', label: 'Perros', emoji: '🐶' },
-                { id: 'gatos', label: 'Gatos', emoji: '🐱' },
+                {
+                  id: 'perros',
+                  label: 'Perros',
+                  emoji: '🐶',
+                  christmasAvatar: CHRISTMAS_ASSETS.kiraAvatar,
+                  christmasAlt: 'Kira con gorro de Navidad',
+                },
+                {
+                  id: 'gatos',
+                  label: 'Gatos',
+                  emoji: '🐱',
+                  christmasAvatar: CHRISTMAS_ASSETS.jackAvatar,
+                  christmasAlt: 'Jack con gorro de Navidad',
+                },
               ].map((tab) => {
                 const isActive = petFilter === tab.id;
                 return (
@@ -677,12 +715,30 @@ export default function DigitalCatalogView({
                         ? isChristmas
                           ? 'bg-[#14532D] text-[#FDE68A] shadow-xs'
                           : 'bg-[#1D1D1F] text-[#F5BA13] shadow-xs'
-                        : 'text-[#1D1D1F]/70 hover:text-[#1D1D1F] hover:bg-[#FAF8F4]'
+                        : isChristmas
+                          ? 'text-[#14532D]/80 hover:text-[#14532D] hover:bg-[#F0FDF4]'
+                          : 'text-[#1D1D1F]/70 hover:text-[#1D1D1F] hover:bg-[#FAF8F4]'
                     }`}
                   >
-                    <span className="text-base leading-none" aria-hidden="true">
-                      {tab.emoji}
-                    </span>
+                    {isChristmas ? (
+                      <img
+                        src={tab.christmasAvatar}
+                        alt={tab.christmasAlt}
+                        width="24"
+                        height="24"
+                        loading="eager"
+                        decoding="async"
+                        className={`w-6 h-6 rounded-full object-cover bg-[#FAF3E0] shrink-0 ${
+                          isActive
+                            ? 'ring-[1.5px] ring-[#FDE68A]'
+                            : 'ring-1 ring-[#14532D]/25'
+                        }`}
+                      />
+                    ) : (
+                      <span className="text-base leading-none" aria-hidden="true">
+                        {tab.emoji}
+                      </span>
+                    )}
                     <span>{tab.label}</span>
                   </button>
                 );

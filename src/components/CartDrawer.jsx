@@ -2119,7 +2119,7 @@ Asunto: Pedido ${completedOrder?.id}`;
                 : 'border-[#1D1D1F]/8 bg-[#FAF8F4]'
             }`}
           >
-            {isChristmas && <ChristmasTopGarland className="h-4 sm:h-5 bg-[#FAF8F4]" />}
+            {isChristmas && <ChristmasTopGarland className="h-6 bg-[#FAF8F4]" />}
             <div className="p-4 sm:p-5 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 {(fullScreen && step === 'cart') && (
