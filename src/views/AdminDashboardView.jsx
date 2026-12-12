@@ -94,6 +94,7 @@ import {
   MobilePwaRepartoView,
   AdminConfirmActionModal,
 } from './admin/mobile/MobilePwaOrdersViews.jsx';
+import { MobileOrderStatusSheet } from './admin/mobile/MobileOrderStatusSheet.jsx';
 
 const AdminConveniosManager = lazy(() => import('./admin/AdminConveniosManager'));
 const LoyaltyAdminTab = lazy(() => import('./admin/LoyaltyAdminTab.jsx'));
@@ -1703,6 +1704,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
 
   // Modals & Drawers
   const [selectedOrderModal, setSelectedOrderModal] = useState(null);
+  const [statusSheetOrder, setStatusSheetOrder] = useState(null);
   const [paymentDeliveryConfirmModal, setPaymentDeliveryConfirmModal] = useState(null); // { order, paymentMethod: 'Transferencia' | 'Efectivo' | 'Tarjeta' }
   const [cancelOrderConfirmModal, setCancelOrderConfirmModal] = useState(null); // order object to cancel
 
@@ -3273,7 +3275,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
 
     // Si se intenta marcar como entregado y el pedido aún no está pagado:
     if (newStatus === 'entregado') {
-      const isPaid = String(targetOrder?.paymentStatus || '').toLowerCase() === 'pagado';
+      const isPaid = Boolean(targetOrder && getOrderPaymentStatus(targetOrder).isPaid);
       if (!isPaid && targetOrder) {
         const currentMethod = String(targetOrder.paymentMethod || '').toLowerCase();
         const defaultMethod = currentMethod.includes('efectivo')
@@ -3630,22 +3632,30 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
     showToast(`🚚 Despacho de ${orderId} asignado a ${newDriverName}`);
   };
 
-  const handleConfirmPaymentAndDelivery = async () => {
-    if (!paymentDeliveryConfirmModal?.order || isSubmittingPayment) return;
-    const { order, paymentMethod, paymentMode = 'pagado' } = paymentDeliveryConfirmModal;
+  const handleConfirmPaymentAndDelivery = async (overridePayload = null) => {
+    const resolvedPayload = overridePayload?.order
+      ? overridePayload
+      : paymentDeliveryConfirmModal;
+    if (!resolvedPayload?.order || isSubmittingPayment) return false;
+    const { order, paymentMethod, paymentMode = 'pagado' } = resolvedPayload;
     const isLeavingPending = paymentMode === 'pendiente';
     const wasAlreadyPaid = getOrderPaymentStatus(order).isPaid;
+    const wasAlreadyDelivered = order.status === 'entregado';
     const finalPaymentStatus = isLeavingPending ? 'pendiente' : 'pagado';
     const finalPaymentMethod = isLeavingPending ? (paymentMethod || 'Transferencia') : paymentMethod;
     const orderId = order.id;
-    const deliveryTimestamp = new Date().toISOString();
-    const adminName = currentAdminName;
+    const deliveryTimestamp =
+      (wasAlreadyDelivered && (order.deliveredAt || order.delivered_at)) ||
+      new Date().toISOString();
+    const adminName =
+      (wasAlreadyDelivered && (order.deliveredByName || order.delivered_by_name)) ||
+      currentAdminName;
 
     setIsSubmittingPayment(true);
     try {
       try {
         localStorage.setItem(`patitas_order_delivery_${orderId}`, JSON.stringify({
-          deliveredBy: user?.id || 'admin_ignacio',
+          deliveredBy: order.deliveredBy || user?.id || 'admin_ignacio',
           deliveredByName: adminName,
           deliveredAt: deliveryTimestamp,
         }));
@@ -3663,7 +3673,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
         status: 'entregado',
         payment_status: finalPaymentStatus,
         payment_method: finalPaymentMethod,
-        delivered_by: user?.id || 'admin_ignacio',
+        delivered_by: order.deliveredBy || user?.id || 'admin_ignacio',
         delivered_by_name: adminName,
         delivered_at: deliveryTimestamp,
         notes: notesWithDriver,
@@ -3713,7 +3723,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
               status: 'entregado',
               paymentStatus: finalPaymentStatus,
               paymentMethod: finalPaymentMethod,
-              deliveredBy: user?.id || 'admin_ignacio',
+              deliveredBy: order.deliveredBy || user?.id || 'admin_ignacio',
               deliveredByName: adminName,
               deliveredAt: deliveryTimestamp,
             }
@@ -3727,7 +3737,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
           status: 'entregado',
           paymentStatus: finalPaymentStatus,
           paymentMethod: finalPaymentMethod,
-          deliveredBy: user?.id || 'admin_ignacio',
+          deliveredBy: order.deliveredBy || user?.id || 'admin_ignacio',
           deliveredByName: adminName,
           deliveredAt: deliveryTimestamp,
         }));
@@ -3750,22 +3760,32 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
           metadata: { orderId, paymentStatus: 'pendiente' },
         }).catch(() => {});
       } else {
-        showToast(`¡Pedido ${orderId} registrado como Pagado (${finalPaymentMethod}) y Entregado ✓ por ${adminName}!`);
+        showToast(
+          wasAlreadyDelivered
+            ? `¡Pago de ${orderId} registrado (${finalPaymentMethod}) ✓!`
+            : `¡Pedido ${orderId} registrado como Pagado (${finalPaymentMethod}) y Entregado ✓ por ${adminName}!`
+        );
         createAdminNotification({
           category: 'status',
           severity: 'success',
-          title: `Pedido ${orderId} pagado y entregado`,
-          message: `${order.customer || 'Cliente'} · ${formatCLP(Number(order.total) || 0)} (${finalPaymentMethod}) confirmado por ${adminName}.`,
+          title: wasAlreadyDelivered
+            ? `Pago registrado en pedido ${orderId}`
+            : `Pedido ${orderId} pagado y entregado`,
+          message: `${order.customer || 'Cliente'} · ${formatCLP(Number(order.total) || 0)} (${finalPaymentMethod}) confirmado por ${currentAdminName}.`,
           entityType: 'order',
           entityId: orderId,
-          actorName: adminName,
+          actorName: currentAdminName,
           metadata: { orderId, paymentStatus: 'pagado', paymentMethod: finalPaymentMethod },
         }).catch(() => {});
       }
-      setPaymentDeliveryConfirmModal(null);
+      if (!overridePayload?.order) {
+        setPaymentDeliveryConfirmModal(null);
+      }
+      return true;
     } catch (err) {
       console.error('Error al confirmar pago y entrega del pedido:', err);
       showToast('Ocurrió un error al confirmar la entrega del pedido.', 'error');
+      return false;
     } finally {
       setIsSubmittingPayment(false);
     }
@@ -8404,7 +8424,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                   }
                   setActiveTab('pedidos');
                 }}
-                onUpdateOrderStatus={handleUpdateOrderStatus}
+                onOpenStatusSheet={setStatusSheetOrder}
                 onSelectOrderModal={setSelectedOrderModal}
                 onSelectProductPreview={setSelectedProductPreview}
               />
@@ -9781,7 +9801,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                 onRetrySync={() => handleManualRefresh()}
                 onToggleDriverGpsOrigin={handleToggleDriverGpsOrigin}
                 onOpenRouteOptimizer={handleOpenRouteOptimizer}
-                onUpdateOrderStatus={handleUpdateOrderStatus}
+                onOpenStatusSheet={setStatusSheetOrder}
                 onSelectOrderModal={setSelectedOrderModal}
                 onSelectProductPreview={setSelectedProductPreview}
               />
@@ -22301,6 +22321,21 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
           </div>
         );
       })()}
+
+      {/* ======================================================= */}
+      {/* BOTTOM SHEET MÓVIL: CAMBIO RÁPIDO DE ESTADO Y COBRO     */}
+      {/* ======================================================= */}
+      <MobileOrderStatusSheet
+        order={
+          statusSheetOrder
+            ? orders.find((o) => o.id === statusSheetOrder.id) || statusSheetOrder
+            : null
+        }
+        isSubmitting={isSubmittingPayment}
+        onClose={() => setStatusSheetOrder(null)}
+        onChangeStatus={applyOrderStatusUpdate}
+        onConfirmPaymentAndDelivery={handleConfirmPaymentAndDelivery}
+      />
 
       {/* ======================================================= */}
       {/* MODALES: CONFIRMACIÓN DE PAGO AL ENTREGAR Y CANCELACIÓN */}

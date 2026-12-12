@@ -93,7 +93,7 @@ export function MobilePwaDashboardView({
   onToggleDriverGpsOrigin,
   onOpenRouteOptimizer,
   onNavigateToRepartoWithFilter,
-  onUpdateOrderStatus,
+  onOpenStatusSheet,
   onSelectOrderModal,
   onSelectProductPreview,
 }) {
@@ -372,7 +372,7 @@ export function MobilePwaDashboardView({
                 inventory={inventory}
                 activeRouteOrigin={activeRouteOrigin}
                 whatsappMessage={`¡Hola ${nextOrder.customer}! Te contactamos de Patitas del Sur respecto a tu pedido ${nextOrder.id}. Voy en camino a tu domicilio 🐾`}
-                onUpdateOrderStatus={onUpdateOrderStatus}
+                onOpenStatusSheet={onOpenStatusSheet}
                 onSelectOrderModal={onSelectOrderModal}
                 onSelectProductPreview={onSelectProductPreview}
               />
@@ -403,7 +403,7 @@ export function MobilePwaRepartoView({
   onRetrySync,
   onToggleDriverGpsOrigin,
   onOpenRouteOptimizer,
-  onUpdateOrderStatus,
+  onOpenStatusSheet,
   onSelectOrderModal,
   onSelectProductPreview,
 }) {
@@ -736,7 +736,7 @@ export function MobilePwaRepartoView({
                 activeRouteOrigin={activeRouteOrigin}
                 isSelected={selectedOrderModal?.id === order.id}
                 whatsappMessage={`¡Hola ${order.customer}! Te contactamos de Patitas del Sur sobre tu pedido ${order.id}. 🐾`}
-                onUpdateOrderStatus={onUpdateOrderStatus}
+                onOpenStatusSheet={onOpenStatusSheet}
                 onSelectOrderModal={onSelectOrderModal}
                 onSelectProductPreview={onSelectProductPreview}
               />

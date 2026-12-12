@@ -1,10 +1,12 @@
 import React from 'react';
 import {
+  Clock,
   Truck,
   CheckCircle2,
   Eye,
   X,
   ShoppingCart,
+  ChevronDown,
 } from 'lucide-react';
 import { WhatsAppIcon, GoogleMapsIcon } from '../../../components/OfficialIcons';
 import { getSingleOrderNavigationUrl } from '../../../services/googleMapsService.js';
@@ -20,7 +22,8 @@ import {
  * - Fondo verde si ya está pagado, amarillo si aún no ha pagado.
  * - Muestra: número de parada pequeño (si aplica), nombre del cliente,
  *   botón Detalle, listado de productos con imagen, y barra de acciones
- *   (Maps solo ícono, WhatsApp solo ícono, y botón de cambio de estado con texto).
+ *   (Maps solo ícono, WhatsApp solo ícono, y botón de estado que abre
+ *   el Bottom Sheet rápido de cambio de estado y cobro).
  */
 export function MobilePwaCompactOrderCard({
   order,
@@ -29,7 +32,7 @@ export function MobilePwaCompactOrderCard({
   activeRouteOrigin,
   isSelected = false,
   whatsappMessage,
-  onUpdateOrderStatus,
+  onOpenStatusSheet,
   onSelectOrderModal,
   onSelectProductPreview,
 }) {
@@ -45,6 +48,47 @@ export function MobilePwaCompactOrderCard({
   const cardSurfaceClass = payStatus.isPaid
     ? 'ios-order-card-paid'
     : 'ios-order-card-unpaid';
+
+  const statusConfig =
+    operational && order.status === 'en_preparacion'
+      ? {
+          label: 'En prep.',
+          Icon: Clock,
+          iconClass: 'text-white',
+          btnClass: 'bg-[#D97706] active:bg-[#B45309] text-white shadow-xs',
+        }
+      : operational && order.status === 'en_camino'
+        ? {
+            label: 'En camino',
+            Icon: Truck,
+            iconClass: 'text-[#F5BA13]',
+            btnClass: 'bg-[#1C1C1E] active:bg-black text-white shadow-xs',
+          }
+        : order.status === 'entregado'
+          ? {
+              label: 'Entregado',
+              Icon: CheckCircle2,
+              iconClass: 'text-[#15803D]',
+              btnClass:
+                'bg-white/90 active:bg-white text-[#15803D] border border-emerald-600/25',
+            }
+          : order.status === 'cancelado'
+            ? {
+                label: 'Cancelado',
+                Icon: X,
+                iconClass: 'text-rose-700',
+                btnClass:
+                  'bg-white/90 active:bg-white text-rose-700 border border-rose-300/70',
+              }
+            : {
+                label: payStatus.isAbandoned ? 'Abandonado MP' : 'Estado',
+                Icon: ShoppingCart,
+                iconClass: 'text-slate-600',
+                btnClass:
+                  'bg-white/90 active:bg-white text-slate-700 border border-slate-300/80',
+              };
+
+  const StatusIcon = statusConfig.Icon;
 
   return (
     <div
@@ -126,7 +170,7 @@ export function MobilePwaCompactOrderCard({
         </div>
       )}
 
-      {/* Barra de acciones compacta: Maps (ícono), WhatsApp (ícono) y Estado (texto completo) */}
+      {/* Barra de acciones compacta: Maps (ícono), WhatsApp (ícono) y Estado (selector rápido) */}
       <div className="flex items-center gap-2 pt-0.5">
         <a
           href={getSingleOrderNavigationUrl(order, activeRouteOrigin)}
@@ -160,52 +204,18 @@ export function MobilePwaCompactOrderCard({
           </span>
         )}
 
-        {operational && order.status === 'en_preparacion' ? (
-          <button
-            type="button"
-            onClick={() => onUpdateOrderStatus(order.id, 'en_camino')}
-            className="flex-1 min-h-[44px] px-3.5 ios-pressable rounded-[13px] bg-[#D97706] active:bg-[#B45309] text-white text-[13.5px] font-bold flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
-          >
-            <Truck className="w-4 h-4 stroke-[2.25] shrink-0" />
-            <span>Despachar</span>
-          </button>
-        ) : operational && order.status === 'en_camino' ? (
-          <button
-            type="button"
-            onClick={() => onUpdateOrderStatus(order.id, 'entregado')}
-            className="flex-1 min-h-[44px] px-3.5 ios-pressable rounded-[13px] bg-[#15803D] active:bg-[#166534] text-white text-[13.5px] font-bold flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
-          >
-            <CheckCircle2 className="w-4 h-4 stroke-[2.25] shrink-0" />
-            <span>Entregar</span>
-          </button>
-        ) : order.status === 'entregado' ? (
-          <button
-            type="button"
-            onClick={() => onSelectOrderModal(order)}
-            className="flex-1 min-h-[44px] px-3.5 ios-pressable rounded-[13px] bg-white/90 active:bg-white text-[#15803D] border border-emerald-600/25 text-[13px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <CheckCircle2 className="w-4 h-4 stroke-[2.25] shrink-0" />
-            <span>Entregado</span>
-          </button>
-        ) : order.status === 'cancelado' ? (
-          <button
-            type="button"
-            onClick={() => onSelectOrderModal(order)}
-            className="flex-1 min-h-[44px] px-3.5 ios-pressable rounded-[13px] bg-white/90 active:bg-white text-rose-700 border border-rose-300/70 text-[13px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <X className="w-4 h-4 stroke-[2.25] shrink-0" />
-            <span>Cancelado</span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => onSelectOrderModal(order)}
-            className="flex-1 min-h-[44px] px-3.5 ios-pressable rounded-[13px] bg-white/90 active:bg-white text-slate-700 border border-slate-300/80 text-[13px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <ShoppingCart className="w-4 h-4 stroke-[2.25] shrink-0" />
-            <span>{payStatus.isAbandoned ? 'Abandonado MP' : 'Ver estado'}</span>
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => onOpenStatusSheet(order)}
+          className={`flex-1 min-h-[44px] px-3.5 ios-pressable rounded-[13px] text-[13.5px] font-bold flex items-center justify-between gap-2 cursor-pointer ${statusConfig.btnClass}`}
+          aria-label={`Cambiar estado del pedido de ${order.customer} (actual: ${statusConfig.label})`}
+        >
+          <span className="flex items-center gap-1.5 min-w-0">
+            <StatusIcon className={`w-4 h-4 stroke-[2.25] shrink-0 ${statusConfig.iconClass}`} />
+            <span className="truncate">{statusConfig.label}</span>
+          </span>
+          <ChevronDown className="w-4 h-4 opacity-80 shrink-0" />
+        </button>
       </div>
     </div>
   );
