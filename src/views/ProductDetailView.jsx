@@ -16,6 +16,7 @@ import FeedingCalculatorTab from '../components/product/FeedingCalculatorTab';
 import SEOHead from '../components/SEOHead';
 import { isNonFoodProduct } from '../utils/productNutrition';
 import { getProductSchema, getBreadcrumbSchema } from '../utils/schemaGenerators';
+import { trackViewProduct } from '../services/analyticsService';
 import {
   ArrowLeft,
   Star,
@@ -103,6 +104,15 @@ export default function ProductDetailView({ onAddToCart, onSelectProduct, cartIt
   }, [allProducts, id]);
 
   const isDog = product?.petType === 'perros';
+
+  // Registrar visualización de producto (Capa 1 + Meta Pixel ViewContent)
+  const lastTrackedProductIdRef = useRef(null);
+  useEffect(() => {
+    if (!product?.id) return;
+    if (lastTrackedProductIdRef.current === product.id) return;
+    lastTrackedProductIdRef.current = product.id;
+    trackViewProduct(product, 'product_page');
+  }, [product]);
 
   // Remove redundant brand name from title if product name starts with the brand
   const displayProductName = useMemo(() => {

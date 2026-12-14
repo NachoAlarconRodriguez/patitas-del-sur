@@ -31,6 +31,12 @@ import RouteLoadingFallback from './components/RouteLoadingFallback';
 import { supabase } from './lib/supabase';
 import { getCustomerProfile } from './services/customersService';
 import { isChristmasThemeActive } from './config/seasonalTheme';
+import {
+  initMetaPixel,
+  trackPageView,
+  trackAddToCart,
+  trackViewProduct,
+} from './services/analyticsService';
 
 // Helper component to scroll to top on route navigation
 function ScrollToTop() {
@@ -207,6 +213,15 @@ export default function App() {
         // ignore storage errors in private WebViews
       }
     }
+  }, [location.pathname, location.search]);
+
+  // Analítica First-Party (Capa 1) + Meta Pixel (Capa 2) en rutas públicas
+  useEffect(() => {
+    if (location.pathname.startsWith('/admin') || location.pathname.startsWith('/login')) {
+      return;
+    }
+    initMetaPixel();
+    trackPageView(location.pathname, location.search);
   }, [location.pathname, location.search]);
 
   // Sync cart to localStorage
@@ -468,6 +483,8 @@ export default function App() {
       }
     });
 
+    trackAddToCart(product, selectedWeight, qtyToAdd, resolvedPrice);
+
     if (options?.openDrawer !== false) {
       setIsCartOpen(true);
     }
@@ -495,6 +512,9 @@ export default function App() {
 
   // Product Modal Quick View
   const handleSelectProduct = (product, options = null) => {
+    if (product) {
+      trackViewProduct(product, 'quick_view');
+    }
     setSelectedProductModal(product);
     setSelectedProductModalVariant(
       options && typeof options === 'object'

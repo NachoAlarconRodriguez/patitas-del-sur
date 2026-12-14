@@ -100,12 +100,14 @@ const AdminConveniosManager = lazy(() => import('./admin/AdminConveniosManager')
 const LoyaltyAdminTab = lazy(() => import('./admin/LoyaltyAdminTab.jsx'));
 const PosTerminalTab = lazy(() => import('./admin/pos/PosTerminalTab.jsx'));
 const MonthlyStatementTab = lazy(() => import('./admin/MonthlyStatementTab.jsx'));
+const MarketingAnalyticsTab = lazy(() => import('./admin/MarketingAnalyticsTab.jsx'));
 const RouteOptimizerModal = lazy(() => import('./admin/modals/RouteOptimizerModal.jsx'));
 const ProductSalesHistoryModal = lazy(() => import('./admin/modals/ProductSalesHistoryModal.jsx'));
 const InvoiceDetailModal = lazy(() => import('./admin/modals/InvoiceDetailModal.jsx'));
 const MercadoPagoConfigModal = lazy(() => import('./admin/modals/MercadoPagoConfigModal.jsx'));
 const PaymentAndCancelOrderModals = lazy(() => import('./admin/modals/PaymentAndCancelOrderModals.jsx'));
 const ProductBowlEditor = lazy(() => import('./admin/components/ProductBowlEditor.jsx'));
+import { getTodaySiteVisitsCount } from '../services/analyticsService';
 import {
   getDispatchZonesFromSupabase,
   saveDispatchZonesToSupabase,
@@ -366,8 +368,20 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
   const [mobileRepartoFilter, setMobileRepartoFilter] = useState('en_ruta'); // 'en_ruta' | 'en_preparacion' | 'en_camino' | 'por_cobrar' | 'entregados_hoy' | 'todos_hoy'
   const [mobileOrderSearch, setMobileOrderSearch] = useState('');
 
-  // Active Tab: 'dashboard' | 'pedidos' | 'clientes' | 'convenios' | 'inventario' | 'finanzas' | 'despachos'
+  // Active Tab: 'dashboard' | 'marketing' | 'pedidos' | 'clientes' | 'convenios' | 'inventario' | 'finanzas' | 'despachos'
   const [activeTab, setActiveTab] = useState('dashboard');
+  const [todaySiteVisits, setTodaySiteVisits] = useState(0);
+
+  useEffect(() => {
+    if (user?.role !== 'admin') return;
+    let active = true;
+    getTodaySiteVisitsCount().then((count) => {
+      if (active) setTodaySiteVisits(count);
+    });
+    return () => {
+      active = false;
+    };
+  }, [user?.role]);
 
   // Filtro de Período Global para todo el Dashboard: 'dia' | 'semana' | 'mes'
   const [globalTimeFilter, setGlobalTimeFilter] = useState('mes');
@@ -7556,6 +7570,30 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
               </span>
             </button>
 
+            {/* 1b. Tráfico y Marketing (Analítica First-Party + Meta Pixel) */}
+            <button
+              onClick={() => setActiveTab('marketing')}
+              className={`w-full flex items-center justify-between px-4 py-2.5 rounded-full text-[13px] font-semibold transition-all cursor-pointer ${activeTab === 'marketing'
+                ? 'bg-[#D97706] text-white shadow-sm shadow-[#D97706]/20'
+                : 'text-[#64748B] hover:text-[#111827] hover:bg-[#FAF8F4]'
+                }`}
+            >
+              <div className="flex items-center gap-3">
+                <TrendingUp className="w-4 h-4" />
+                <span>Tráfico y Marketing</span>
+              </div>
+              <span
+                className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${activeTab === 'marketing'
+                  ? 'bg-white/20 text-white'
+                  : todaySiteVisits > 0
+                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                    : 'bg-[#F8FAFC] text-slate-500 border border-[#EAECEF]'
+                  }`}
+              >
+                {todaySiteVisits > 0 ? `${todaySiteVisits} hoy` : 'Ads'}
+              </span>
+            </button>
+
             {/* 2. Pedidos */}
             <button
               onClick={() => setActiveTab('pedidos')}
@@ -7784,6 +7822,20 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                 </h1>
                 <p className="hidden md:block text-xs text-slate-400 font-medium truncate">
                   Resumen detallado de la situación comercial y operativa de Patitas del Sur
+                </p>
+              </>
+            )}
+
+            {activeTab === 'marketing' && (
+              <>
+                <span className="md:hidden block text-[11px] font-semibold uppercase tracking-[0.04em] text-[#8E8E93] leading-none mb-0.5">
+                  Audiencia y pauta
+                </span>
+                <h1 className="text-[26px] sm:text-[25px] font-bold md:font-extrabold text-[#1C1C1E] md:text-[#111827] tracking-[-0.025em] leading-tight truncate">
+                  Tráfico y Marketing
+                </h1>
+                <p className="hidden md:block text-xs text-slate-400 font-medium truncate">
+                  Horarios de ingreso, dispositivos, Perros vs. Gatos, campañas UTM y Meta Pixel en vivo
                 </p>
               </>
             )}
@@ -9402,6 +9454,18 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                 </div>
               </div>
             </div>
+          )}
+
+          {/* ========================================================================= */}
+          {/* TAB 1B: TRÁFICO Y MARKETING (Analítica First-Party + Meta Pixel)          */}
+          {/* ========================================================================= */}
+          {activeTab === 'marketing' && (
+            <Suspense fallback={<div className="p-8 text-center text-xs font-semibold text-slate-400">Cargando analíticas de tráfico y marketing...</div>}>
+              <MarketingAnalyticsTab
+                inventory={inventory}
+                onTodayVisitsChange={setTodaySiteVisits}
+              />
+            </Suspense>
           )}
 
           {/* ========================================================================= */}

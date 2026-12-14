@@ -15,6 +15,7 @@ import {
 } from '../utils/schemaGenerators';
 import LocalDeliveryZones from '../components/LocalDeliveryZones';
 import FAQSection from '../components/FAQSection';
+import { trackSearch } from '../services/analyticsService';
 
 export default function PetCatalogView({
   config,
@@ -188,6 +189,16 @@ export default function PetCatalogView({
       return true;
     });
   }, [petProducts, selectedBrand, searchQuery, proteinFilter, weightFilter, categoryFilter, config]);
+
+  // Registrar búsquedas del cliente con debounce (evita disparar en cada tecla)
+  useEffect(() => {
+    const cleanQ = searchQuery.trim();
+    if (cleanQ.length < 2) return;
+    const timer = setTimeout(() => {
+      trackSearch(cleanQ, filteredProducts.length, config.petType, 'web');
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [searchQuery, filteredProducts.length, config.petType]);
 
   // Group products by brand when "Todas las Marcas" is selected
   const groupedProducts = useMemo(() => {

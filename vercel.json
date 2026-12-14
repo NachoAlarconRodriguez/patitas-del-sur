@@ -23,7 +23,7 @@
       ]
     },
     {
-      "source": "/api/(mercadopago-order|mercadopago-webhook|admin-push-notify|indexnow)",
+      "source": "/api/(mercadopago-order|mercadopago-webhook|admin-push-notify|indexnow|track)",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
       ]

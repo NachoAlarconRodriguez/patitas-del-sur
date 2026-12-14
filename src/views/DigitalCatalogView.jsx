@@ -35,6 +35,11 @@ import {
   ChristmasTopGarland,
   LogoSantaHatOverlay,
 } from '../components/catalog/CatalogChristmasDecor';
+import {
+  trackSelectSpecies,
+  trackSearch,
+  trackWhatsAppClick,
+} from '../services/analyticsService';
 
 const normalizeText = (value) =>
   String(value || '')
@@ -393,7 +398,23 @@ export default function DigitalCatalogView({
     setCategoryFilter('Todas');
     setBrandFilter('Todas');
     syncUrlParams({ pet: nextPet, cat: '', marca: '' });
+    if (nextPet === 'perros' || nextPet === 'gatos') {
+      trackSelectSpecies(nextPet, 'catalogo');
+    }
   };
+
+  // Registrar búsquedas en el Catálogo Digital con debounce
+  const filteredCountRef = useRef(filteredProducts.length);
+  filteredCountRef.current = filteredProducts.length;
+
+  useEffect(() => {
+    const cleanQ = searchQuery.trim();
+    if (cleanQ.length < 2) return;
+    const timer = setTimeout(() => {
+      trackSearch(cleanQ, filteredCountRef.current, petFilter || null, 'catalogo');
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [searchQuery, petFilter]);
 
   const handleCategoryChange = (nextCat) => {
     setCategoryFilter(nextCat);
@@ -544,6 +565,7 @@ export default function DigitalCatalogView({
                   href={whatsappHelpUrl}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => trackWhatsAppClick('catalogo_header', petFilter || null)}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] font-extrabold transition-colors active:scale-95 ${
                     isChristmas
                       ? 'bg-[#15803D] hover:bg-[#166534] text-white border border-[#14532D]/20 shadow-2xs'
@@ -1063,6 +1085,7 @@ export default function DigitalCatalogView({
                     href={whatsappHelpUrl}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={() => trackWhatsAppClick('catalogo_sin_resultados', petFilter || null)}
                     className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#25D366] text-white text-xs font-black active:scale-95 transition-transform"
                   >
                     <WhatsAppIcon className="w-3.5 h-3.5" />

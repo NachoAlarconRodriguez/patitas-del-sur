@@ -42,6 +42,11 @@ import {
 import { fetchProductsFromSupabase } from '../services/productsService';
 import { markCouponAsUsed, getLoyaltySettings } from '../services/loyaltyService';
 import { triggerAdminNewOrderPush } from '../services/pushNotificationsService';
+import {
+  trackBeginCheckout,
+  trackPurchase,
+  trackWhatsAppClick,
+} from '../services/analyticsService';
 import { supabase } from '../lib/supabase';
 import GoogleAddressAutocomplete from './GoogleAddressAutocomplete';
 import CountryCodeDropdown from './CountryCodeDropdown';
@@ -772,6 +777,7 @@ export default function CartDrawer({
             };
 
             setCompletedOrder(restoredOrder);
+            trackPurchase(restoredOrder);
             setStep('success');
             localStorage.removeItem('patitas_pending_mp_order');
             if (fallbackCtx.onClearCart) fallbackCtx.onClearCart();
@@ -933,6 +939,7 @@ export default function CartDrawer({
 
     // Mostrar el cuadro de confirmación ("¡Pedido Recibido con Éxito!") de forma instantánea
     setCompletedOrder(restoredOrder);
+    trackPurchase(restoredOrder);
     setStep('success');
     localStorage.removeItem('patitas_pending_mp_order');
     if (fallbackCtx.onClearCart) {
@@ -1495,6 +1502,7 @@ export default function CartDrawer({
     }
     setFormError(null);
     setFieldErrors({});
+    trackBeginCheckout(cartItems, subtotal);
     setStep('shipping');
   };
 
@@ -1936,6 +1944,7 @@ export default function CartDrawer({
         weight: item.weight || item.format || '',
         image: resolveProductImage(item),
         category: item.category || '',
+        petType: item.petType || item.pet_type || null,
       }));
 
       const hasFoodItem = cartItems.some((item) => {
@@ -2010,6 +2019,7 @@ export default function CartDrawer({
 
       // Si es pago contra entrega, limpiar cualquier intento pendiente de MP y mostrar pantalla de éxito
       localStorage.removeItem('patitas_pending_mp_order');
+      trackPurchase(orderSummaryObj);
       setCompletedOrder(orderSummaryObj);
       setReplenishmentSaved(false);
       setSelectedReplenishFrequency(30);
@@ -3196,6 +3206,7 @@ Asunto: Pedido ${completedOrder?.id}`;
                         </div>
                         <a
                           href={outOfZoneWhatsAppUrl}
+                    onClick={() => trackWhatsAppClick('cart_out_of_zone')}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="w-full py-2.5 px-3.5 rounded-xl bg-[#25D366] hover:bg-[#1ebe5d] text-white font-black text-xs flex items-center justify-center gap-2 shadow-sm transition-all active:scale-95"
@@ -3219,6 +3230,7 @@ Asunto: Pedido ${completedOrder?.id}`;
                 {isOutOfDeliveryZone ? (
                   <a
                     href={outOfZoneWhatsAppUrl}
+                    onClick={() => trackWhatsAppClick('cart_out_of_zone')}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="w-full py-4 px-4 rounded-2xl bg-[#25D366] hover:bg-[#1ebe5d] text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-xl shadow-[#25D366]/25 transition-all active:scale-95 cursor-pointer text-center"
@@ -3499,6 +3511,7 @@ Asunto: Pedido ${completedOrder?.id}`;
                 {isOutOfDeliveryZone ? (
                   <a
                     href={outOfZoneWhatsAppUrl}
+                    onClick={() => trackWhatsAppClick('cart_out_of_zone')}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="w-full py-4 px-4 rounded-2xl bg-[#25D366] hover:bg-[#1ebe5d] text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-xl shadow-[#25D366]/25 transition-all active:scale-95 cursor-pointer text-center"

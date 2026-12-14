@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useLocation } from 'react-router-dom';
+import { trackWhatsAppClick, resolvePetTypeFromLocation } from '../services/analyticsService';
 
 /**
  * Botón Flotante Oficial de WhatsApp (Patitas del Sur)
@@ -47,6 +48,12 @@ export default function FloatingWhatsAppButton({
         target="_blank"
         rel="noopener noreferrer"
         aria-label="Abrir chat de WhatsApp con Patitas del Sur"
+        onClick={() =>
+          trackWhatsAppClick(
+            'floating_button',
+            resolvePetTypeFromLocation(location.pathname, location.search)
+          )
+        }
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
         className="pointer-events-auto relative group w-14 h-14 sm:w-15 sm:h-15 rounded-full bg-[#25D366] hover:bg-[#20ba5a] text-white flex items-center justify-center shadow-2xl shadow-emerald-900/35 border-2 border-white/30 transition-all duration-300 hover:scale-110 active:scale-95 cursor-pointer"
