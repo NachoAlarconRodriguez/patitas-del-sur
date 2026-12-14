@@ -26,8 +26,12 @@ import {
   Clock,
   ShieldCheck,
   ExternalLink,
+  Compass,
+  Share2,
+  LayoutGrid,
 } from 'lucide-react';
 import AdminDatePicker from '../../components/AdminDatePicker';
+import CustomDropdown from '../../components/CustomDropdown';
 import {
   getSiteAnalyticsSummary,
   getMarketingConfig,
@@ -76,32 +80,32 @@ const IN_APP_LABELS = {
 };
 
 const UTM_DESTINATIONS = [
-  { value: '/catalogo', label: 'Catálogo Digital (Selector Perros/Gatos)' },
-  { value: '/catalogo?pet=perros', label: 'Catálogo Digital · Solo Perros 🐶' },
-  { value: '/catalogo?pet=gatos', label: 'Catálogo Digital · Solo Gatos 🐱' },
-  { value: '/', label: 'Inicio Sitio Web (/)' },
-  { value: '/perros', label: 'Tienda Perros (/perros)' },
-  { value: '/gatos', label: 'Tienda Gatos (/gatos)' },
-  { value: '/despacho/frutillar', label: 'Landing Despacho Frutillar' },
+  { value: '/catalogo', label: 'Catálogo Digital (Perros y Gatos)', desc: '/catalogo · Selector inicial de especie' },
+  { value: '/catalogo?pet=perros', label: 'Catálogo Digital · Solo Perros 🐶', desc: '/catalogo?pet=perros · Filtro directo canino' },
+  { value: '/catalogo?pet=gatos', label: 'Catálogo Digital · Solo Gatos 🐱', desc: '/catalogo?pet=gatos · Filtro directo felino' },
+  { value: '/', label: 'Inicio Sitio Web', desc: '/ · Portada principal de Patitas del Sur' },
+  { value: '/perros', label: 'Tienda Perros', desc: '/perros · Categoría web perros' },
+  { value: '/gatos', label: 'Tienda Gatos', desc: '/gatos · Categoría web gatos' },
+  { value: '/despacho/frutillar', label: 'Landing Despacho Frutillar', desc: '/despacho/frutillar · Cobertura y ventanas' },
 ];
 
 const UTM_SOURCES = [
-  { value: 'instagram', label: 'Instagram' },
-  { value: 'facebook', label: 'Facebook' },
-  { value: 'whatsapp', label: 'WhatsApp' },
-  { value: 'tiktok', label: 'TikTok' },
-  { value: 'google', label: 'Google' },
-  { value: 'qr_volante', label: 'QR / Volante físico' },
+  { value: 'instagram', label: 'Instagram', desc: 'utm_source=instagram' },
+  { value: 'facebook', label: 'Facebook', desc: 'utm_source=facebook' },
+  { value: 'whatsapp', label: 'WhatsApp', desc: 'utm_source=whatsapp' },
+  { value: 'tiktok', label: 'TikTok', desc: 'utm_source=tiktok' },
+  { value: 'google', label: 'Google', desc: 'utm_source=google' },
+  { value: 'qr_volante', label: 'QR / Volante físico', desc: 'utm_source=qr_volante' },
 ];
 
 const UTM_MEDIUMS = [
-  { value: 'ad', label: 'Anuncio pagado (Meta/Google Ads)' },
-  { value: 'story', label: 'Historia / Story' },
-  { value: 'reel', label: 'Reel / Video corto' },
-  { value: 'bio', label: 'Link en Biografía' },
-  { value: 'post', label: 'Publicación / Carrusel' },
-  { value: 'estado', label: 'Estado / Difusión WhatsApp' },
-  { value: 'qr', label: 'Código QR impreso' },
+  { value: 'ad', label: 'Anuncio pagado', desc: 'Meta Ads / Google Ads (utm_medium=ad)' },
+  { value: 'story', label: 'Historia / Story', desc: 'Link sticker en historias (utm_medium=story)' },
+  { value: 'reel', label: 'Reel / Video corto', desc: 'Tráfico orgánico desde reels (utm_medium=reel)' },
+  { value: 'bio', label: 'Link en Biografía', desc: 'Perfil principal (utm_medium=bio)' },
+  { value: 'post', label: 'Publicación / Carrusel', desc: 'Feed orgánico (utm_medium=post)' },
+  { value: 'estado', label: 'Estado / Difusión WhatsApp', desc: 'Listas o estados (utm_medium=estado)' },
+  { value: 'qr', label: 'Código QR impreso', desc: 'Volantes, imanes o sacos (utm_medium=qr)' },
 ];
 
 function getTodayChileISO() {
@@ -551,23 +555,23 @@ export default function MarketingAnalyticsTab({ inventory = [], onTodayVisitsCha
 
         {/* Rango personalizado si aplica */}
         {period === 'custom' && (
-          <div className="flex flex-wrap items-center gap-3 pt-1 border-t border-slate-100">
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] font-bold text-slate-500">Desde:</span>
-              <AdminDatePicker
-                value={customStart}
-                onChange={(val) => setCustomStart(val || todayISO)}
-                placeholder="DD/MM/AAAA"
-              />
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] font-bold text-slate-500">Hasta:</span>
-              <AdminDatePicker
-                value={customEnd}
-                onChange={(val) => setCustomEnd(val || todayISO)}
-                placeholder="DD/MM/AAAA"
-              />
-            </div>
+          <div className="flex flex-wrap items-end gap-3 pt-2 border-t border-slate-100">
+            <AdminDatePicker
+              label="Desde"
+              value={customStart}
+              onChange={(val) => setCustomStart(val || todayISO)}
+              placeholder="DD/MM/AAAA"
+              className="w-[155px] sm:w-[168px]"
+              buttonClassName="bg-[#FAF8F4] border-[#EAECEF]"
+            />
+            <AdminDatePicker
+              label="Hasta"
+              value={customEnd}
+              onChange={(val) => setCustomEnd(val || todayISO)}
+              placeholder="DD/MM/AAAA"
+              className="w-[155px] sm:w-[168px]"
+              buttonClassName="bg-[#FAF8F4] border-[#EAECEF]"
+            />
           </div>
         )}
 
@@ -1581,59 +1585,47 @@ export default function MarketingAnalyticsTab({ inventory = [], onTodayVisitsCha
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="space-y-1 block">
-              <span className="text-[11px] font-bold text-slate-600">Destino en Patitas del Sur</span>
-              <select
-                value={utmDest}
-                onChange={(e) => setUtmDest(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-[#EAECEF] bg-[#FAF8F4] text-xs font-semibold text-[#111827] focus:outline-none focus:border-[#D97706]"
-              >
-                {UTM_DESTINATIONS.map((d) => (
-                  <option key={d.value} value={d.value}>
-                    {d.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <CustomDropdown
+              label="Destino en Patitas del Sur"
+              icon={Compass}
+              value={utmDest}
+              options={UTM_DESTINATIONS}
+              onChange={(val) => setUtmDest(val)}
+              usePortal={true}
+              labelClassName="flex items-center gap-1.5 text-[11px] font-bold text-slate-600"
+              buttonClassName="px-3.5 py-2.5 rounded-xl bg-[#FAF8F4] border border-[#EAECEF] hover:border-slate-300 text-xs font-semibold text-[#111827]"
+            />
+
+            <CustomDropdown
+              label="Red social / Fuente"
+              icon={Share2}
+              value={utmSource}
+              options={UTM_SOURCES}
+              onChange={(val) => setUtmSource(val)}
+              usePortal={true}
+              labelClassName="flex items-center gap-1.5 text-[11px] font-bold text-slate-600"
+              buttonClassName="px-3.5 py-2.5 rounded-xl bg-[#FAF8F4] border border-[#EAECEF] hover:border-slate-300 text-xs font-semibold text-[#111827]"
+            />
+
+            <CustomDropdown
+              label="Formato / Ubicación"
+              icon={LayoutGrid}
+              value={utmMedium}
+              options={UTM_MEDIUMS}
+              onChange={(val) => setUtmMedium(val)}
+              usePortal={true}
+              labelClassName="flex items-center gap-1.5 text-[11px] font-bold text-slate-600"
+              buttonClassName="px-3.5 py-2.5 rounded-xl bg-[#FAF8F4] border border-[#EAECEF] hover:border-slate-300 text-xs font-semibold text-[#111827]"
+            />
 
             <label className="space-y-1 block">
-              <span className="text-[11px] font-bold text-slate-600">Red social / Fuente</span>
-              <select
-                value={utmSource}
-                onChange={(e) => setUtmSource(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-[#EAECEF] bg-[#FAF8F4] text-xs font-semibold text-[#111827] focus:outline-none focus:border-[#D97706]"
-              >
-                {UTM_SOURCES.map((s) => (
-                  <option key={s.value} value={s.value}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="space-y-1 block">
-              <span className="text-[11px] font-bold text-slate-600">Formato / Ubicación</span>
-              <select
-                value={utmMedium}
-                onChange={(e) => setUtmMedium(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-[#EAECEF] bg-[#FAF8F4] text-xs font-semibold text-[#111827] focus:outline-none focus:border-[#D97706]"
-              >
-                {UTM_MEDIUMS.map((m) => (
-                  <option key={m.value} value={m.value}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="space-y-1 block">
-              <span className="text-[11px] font-bold text-slate-600">Nombre de campaña</span>
+              <span className="text-[11px] font-bold text-slate-600 block">Nombre de campaña</span>
               <input
                 type="text"
                 value={utmCampaign}
                 onChange={(e) => setUtmCampaign(e.target.value)}
                 placeholder="ej. despacho_domingo_gatos"
-                className="w-full px-3 py-2 rounded-xl border border-[#EAECEF] bg-white text-xs font-semibold text-[#111827] focus:outline-none focus:border-[#D97706]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#EAECEF] bg-white text-xs font-semibold text-[#111827] focus:outline-none focus:border-[#F5BA13] focus:ring-3 focus:ring-[#F5BA13]/20 transition-all"
               />
             </label>
 
@@ -1732,26 +1724,55 @@ export default function MarketingAnalyticsTab({ inventory = [], onTodayVisitsCha
                 />
               </label>
 
-              <label className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-[#FAF8F4] border border-[#EAECEF] cursor-pointer">
-                <div>
+              <div
+                role="switch"
+                aria-checked={Boolean(marketingConfig.meta_pixel_enabled)}
+                tabIndex={0}
+                onClick={() =>
+                  setMarketingConfig((prev) => ({
+                    ...prev,
+                    meta_pixel_enabled: !prev.meta_pixel_enabled,
+                  }))
+                }
+                onKeyDown={(e) => {
+                  if (e.key === ' ' || e.key === 'Enter') {
+                    e.preventDefault();
+                    setMarketingConfig((prev) => ({
+                      ...prev,
+                      meta_pixel_enabled: !prev.meta_pixel_enabled,
+                    }));
+                  }
+                }}
+                className={`flex items-center justify-between gap-3 p-3.5 rounded-2xl border transition-all cursor-pointer select-none focus:outline-none focus:ring-2 focus:ring-[#F5BA13]/40 ${
+                  marketingConfig.meta_pixel_enabled
+                    ? 'bg-emerald-50/70 border-emerald-200'
+                    : 'bg-[#FAF8F4] border-[#EAECEF] hover:border-slate-300'
+                }`}
+              >
+                <div className="min-w-0">
                   <p className="text-xs font-bold text-[#111827]">Activar disparo de Meta Pixel</p>
                   <p className="text-[10.5px] text-slate-500">
                     Envía automáticamente eventos con especie (<code className="font-mono">perros</code> /{' '}
                     <code className="font-mono">gatos</code>)
                   </p>
                 </div>
-                <input
-                  type="checkbox"
-                  checked={Boolean(marketingConfig.meta_pixel_enabled)}
-                  onChange={(e) =>
-                    setMarketingConfig((prev) => ({
-                      ...prev,
-                      meta_pixel_enabled: e.target.checked,
-                    }))
-                  }
-                  className="w-4 h-4 accent-[#D97706] cursor-pointer"
-                />
-              </label>
+                <span
+                  aria-hidden="true"
+                  className={`relative inline-flex items-center w-11 h-6 rounded-full transition-colors duration-200 shrink-0 ${
+                    marketingConfig.meta_pixel_enabled ? 'bg-[#D97706]' : 'bg-slate-300'
+                  }`}
+                >
+                  <span
+                    className={`w-5 h-5 rounded-full bg-white shadow-sm flex items-center justify-center transform transition-transform duration-200 ${
+                      marketingConfig.meta_pixel_enabled ? 'translate-x-5.5' : 'translate-x-0.5'
+                    }`}
+                  >
+                    {marketingConfig.meta_pixel_enabled && (
+                      <Check className="w-3 h-3 text-[#D97706] stroke-[3]" />
+                    )}
+                  </span>
+                </span>
+              </div>
 
               {/* Eventos estándar conectados */}
               <div className="space-y-1.5">
