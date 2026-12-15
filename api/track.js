@@ -21,7 +21,10 @@ const ALLOWED_EVENTS = new Set([
   'whatsapp_click',
   'begin_checkout',
   'purchase',
+  'location_check',
 ]);
+
+const ALLOWED_LOCATION_SOURCES = new Set(['ip', 'gps', 'manual_sector']);
 
 const ALLOWED_SURFACES = new Set(['web', 'catalogo', 'landing_frutillar', 'tarjeta_nfc']);
 const ALLOWED_CHANNELS = new Set([
@@ -62,6 +65,13 @@ function cleanString(value, maxLen = 160) {
   const s = String(value).trim();
   if (!s) return null;
   return s.slice(0, maxLen);
+}
+
+function parseCoordinate(value, min, max) {
+  if (value === null || value === undefined || value === '') return null;
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < min || num > max) return null;
+  return Math.round(num * 100000) / 100000;
 }
 
 function safeDecodeHeader(value) {
@@ -149,6 +159,8 @@ export function extractVercelGeo(headers = {}) {
   const countryCode = cleanString(headers['x-vercel-ip-country'], 8)?.toUpperCase() || null;
   const rawRegion = safeDecodeHeader(headers['x-vercel-ip-country-region']);
   const city = safeDecodeHeader(headers['x-vercel-ip-city']);
+  const latitude = parseCoordinate(headers['x-vercel-ip-latitude'], -90, 90);
+  const longitude = parseCoordinate(headers['x-vercel-ip-longitude'], -180, 180);
 
   let region = rawRegion;
   if (countryCode === 'CL' && rawRegion && CHILE_REGION_MAP[rawRegion.toUpperCase()]) {
@@ -159,6 +171,8 @@ export function extractVercelGeo(headers = {}) {
     country_code: countryCode,
     region: region || null,
     city: city || null,
+    latitude,
+    longitude,
   };
 }
 
@@ -200,6 +214,25 @@ export function sanitizeEventPayload(body = {}, headers = {}) {
     }
   }
 
+  // Campos geográficos: para location_check aceptar GPS/sector manual validado; para el resto usar IP de Vercel
+  const isLocationCheck = eventName === 'location_check';
+  const rawLocSource = cleanString(body.location_source, 24)?.toLowerCase();
+  const locationSource =
+    isLocationCheck && rawLocSource && ALLOWED_LOCATION_SOURCES.has(rawLocSource)
+      ? rawLocSource
+      : 'ip';
+
+  const clientLat = parseCoordinate(body.latitude, -90, 90);
+  const clientLng = parseCoordinate(body.longitude, -180, 180);
+
+  const latitude = isLocationCheck && clientLat !== null ? clientLat : geo.latitude;
+  const longitude = isLocationCheck && clientLng !== null ? clientLng : geo.longitude;
+  const sector = isLocationCheck ? cleanString(body.sector, 100) : null;
+  const resolvedCity =
+    isLocationCheck && cleanString(body.city, 100) ? cleanString(body.city, 100) : geo.city;
+  const inCoverage =
+    isLocationCheck && typeof body.in_coverage === 'boolean' ? body.in_coverage : null;
+
   const valueNum = Number(body.value_clp);
   const valueClp = Number.isFinite(valueNum) && valueNum >= 0 ? Math.round(valueNum * 100) / 100 : null;
 
@@ -237,7 +270,12 @@ export function sanitizeEventPayload(body = {}, headers = {}) {
     viewport_width: viewportWidth,
     country_code: geo.country_code,
     region: geo.region,
-    city: geo.city,
+    city: resolvedCity,
+    latitude,
+    longitude,
+    sector,
+    location_source: locationSource,
+    in_coverage: inCoverage,
     pet_type: petType,
     product_id: cleanString(body.product_id, 80),
     product_name: cleanString(body.product_name, 160),
@@ -291,7 +329,20 @@ export default async function handler(req, res) {
       return res.status(202).json({ ok: true, ignored: 'invalid_or_excluded' });
     }
 
-    const { error } = await supabase.from('site_analytics_events').insert(sanitizedRows);
+    let { error } = await supabase.from('site_analytics_events').insert(sanitizedRows);
+
+    // Fallback defensivo si todavía no se ha ejecutado la migración 20261215 en Supabase
+    if (error && (error.code === '42703' || error.code === 'PGRST204' || /column|schema cache/i.test(error.message || ''))) {
+      const legacyRows = sanitizedRows
+        .filter((row) => row.event_name !== 'location_check')
+        .map(({ latitude: _lat, longitude: _lng, sector: _sec, location_source: _ls, in_coverage: _ic, ...rest }) => rest);
+      if (legacyRows.length > 0) {
+        const retry = await supabase.from('site_analytics_events').insert(legacyRows);
+        error = retry.error;
+      } else {
+        error = null;
+      }
+    }
 
     if (error) {
       console.error('[api/track] Supabase insert error:', error.message);

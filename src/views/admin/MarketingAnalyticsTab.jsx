@@ -8,7 +8,6 @@ import {
   Smartphone,
   Monitor,
   Tablet,
-  MapPin,
   Search,
   Copy,
   Check,
@@ -32,6 +31,8 @@ import {
 } from 'lucide-react';
 import AdminDatePicker from '../../components/AdminDatePicker';
 import CustomDropdown from '../../components/CustomDropdown';
+import TrafficGeoMapCard from './components/TrafficGeoMapCard';
+import { DEFAULT_COVERAGE_RADIUS_KM } from '../../utils/sectorResolver';
 import {
   getSiteAnalyticsSummary,
   getMarketingConfig,
@@ -177,7 +178,12 @@ function formatPct(part, total) {
   return `${pct >= 10 ? Math.round(pct) : pct.toFixed(1)}%`;
 }
 
-export default function MarketingAnalyticsTab({ inventory = [], onTodayVisitsChange }) {
+export default function MarketingAnalyticsTab({
+  inventory = [],
+  orders = [],
+  dispatchZones = [],
+  onTodayVisitsChange,
+}) {
   const todayISO = useMemo(() => getTodayChileISO(), []);
 
   // Filtros principales
@@ -347,6 +353,55 @@ export default function MarketingAnalyticsTab({ inventory = [], onTodayVisitsCha
   const topProducts = useMemo(() => (Array.isArray(summary?.top_products) ? summary.top_products : []), [summary]);
   const topSearches = useMemo(() => (Array.isArray(summary?.top_searches) ? summary.top_searches : []), [summary]);
   const topPages = useMemo(() => (Array.isArray(summary?.top_pages) ? summary.top_pages : []), [summary]);
+
+  // Radio activo de cobertura desde Despachos (default 9 km)
+  const coverageRadiusKm = useMemo(() => {
+    const active = (dispatchZones || []).filter((z) => z && z.active !== false);
+    const radii = active
+      .map((z) => Number(z.radiusKm ?? z.radius_km ?? z.maxRadiusKm))
+      .filter((r) => Number.isFinite(r) && r > 0);
+    return radii.length > 0 ? Math.max(...radii) : DEFAULT_COVERAGE_RADIUS_KM;
+  }, [dispatchZones]);
+
+  // Datos de las 3 capas geográficas (con fallback a pedidos en memoria si aún falta correr migración 20261215)
+  const geoIpPoints = useMemo(
+    () => (Array.isArray(summary?.geo_ip_points) ? summary.geo_ip_points : []),
+    [summary]
+  );
+  const geoSectorChecks = useMemo(
+    () => (Array.isArray(summary?.geo_sector_checks) ? summary.geo_sector_checks : []),
+    [summary]
+  );
+  const geoOrders = useMemo(() => {
+    if (Array.isArray(summary?.geo_orders)) {
+      return summary.geo_orders;
+    }
+    const { start, end } = getChileDateRangeBounds(period, customStart, customEnd);
+    const startMs = start.getTime();
+    const endMs = end.getTime();
+    return (orders || [])
+      .filter((o) => {
+        if (!o || o.status === 'cancelado' || o.channel === 'pos') return false;
+        const ts = new Date(o.createdAt || o.created_at || o.date || 0).getTime();
+        if (!Number.isFinite(ts) || ts < startMs || ts > endMs) return false;
+        return Boolean(
+          (o.deliveryLat != null && o.deliveryLng != null) ||
+            (o.delivery_lat != null && o.delivery_lng != null) ||
+            o.address ||
+            o.city
+        );
+      })
+      .map((o) => ({
+        id: o.id,
+        city: o.city || '',
+        address: o.address || '',
+        delivery_zone: o.deliveryZone || o.delivery_zone || '',
+        delivery_lat: o.deliveryLat ?? o.delivery_lat ?? null,
+        delivery_lng: o.deliveryLng ?? o.delivery_lng ?? null,
+        total: Number(o.total || 0),
+        created_at: o.createdAt || o.created_at || o.date,
+      }));
+  }, [summary, orders, period, customStart, customEnd]);
 
   // Mapa rápido del inventario para enriquecer productos vistos con stock actual
   const inventoryById = useMemo(() => {
@@ -1380,9 +1435,9 @@ export default function MarketingAnalyticsTab({ inventory = [], onTodayVisitsCha
       </div>
 
       {/* ================================================================= */}
-      {/* INTERÉS COMERCIAL: TOP PRODUCTOS + BÚSQUEDAS + UBICACIÓN          */}
+      {/* INTERÉS COMERCIAL: TOP PRODUCTOS + BÚSQUEDAS                      */}
       {/* ================================================================= */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Top Productos Vistos vs Carrito */}
         <div className="bg-white rounded-3xl border border-[#EAECEF] p-5 shadow-2xs space-y-3.5">
           <div className="flex items-center justify-between gap-2">
@@ -1504,65 +1559,19 @@ export default function MarketingAnalyticsTab({ inventory = [], onTodayVisitsCha
             </div>
           )}
         </div>
-
-        {/* Ubicación geográfica aproximada (Vercel IP Headers) */}
-        <div className="bg-white rounded-3xl border border-[#EAECEF] p-5 shadow-2xs space-y-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-extrabold text-[#111827]">Ciudades y regiones</h2>
-              <p className="text-[11px] text-slate-500">
-                Valida si tu pauta llega a Frutillar / Los Lagos
-              </p>
-            </div>
-            <MapPin className="w-4 h-4 text-[#D97706]" />
-          </div>
-
-          {locations.length === 0 ? (
-            <p className="text-xs text-slate-400 py-6 text-center">
-              Sin ubicaciones registradas aún.
-            </p>
-          ) : (
-            <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
-              {locations.map((loc, idx) => {
-                const isLocalZone = /frutillar|puerto varas|puerto montt|llanquihue|los lagos|osorno/i.test(
-                  `${loc.city} ${loc.region}`
-                );
-                return (
-                  <div key={`${loc.city}-${idx}`} className="space-y-1">
-                    <div className="flex items-center justify-between text-xs">
-                      <div className="min-w-0 pr-2">
-                        <span className="font-bold text-[#111827]">{loc.city}</span>
-                        {loc.region && (
-                          <span className="text-[10.5px] text-slate-400 ml-1">· {loc.region}</span>
-                        )}
-                        {isLocalZone && (
-                          <span className="ml-1.5 text-[9.5px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            Zona Sur
-                          </span>
-                        )}
-                      </div>
-                      <span className="font-extrabold text-[#111827] tabular-nums shrink-0">
-                        {loc.sessions}{' '}
-                        <span className="text-[10px] font-semibold text-slate-400">
-                          ({formatPct(loc.sessions, kpis.total_sessions)})
-                        </span>
-                      </span>
-                    </div>
-                    <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
-                      <div
-                        className={`h-full rounded-full ${isLocalZone ? 'bg-emerald-500' : 'bg-slate-400'}`}
-                        style={{
-                          width: `${kpis.total_sessions ? Math.round((loc.sessions * 100) / kpis.total_sessions) : 0}%`,
-                        }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
       </div>
+
+      {/* ================================================================= */}
+      {/* MAPA GEOGRÁFICO DE 3 CAPAS (IP + PEDIDOS REALES + SECTOR GPS/MAN) */}
+      {/* ================================================================= */}
+      <TrafficGeoMapCard
+        geoIpPoints={geoIpPoints}
+        geoOrders={geoOrders}
+        geoSectorChecks={geoSectorChecks}
+        locations={locations}
+        totalSessions={Number(kpis.total_sessions || 0)}
+        coverageRadiusKm={coverageRadiusKm}
+      />
 
       {/* ================================================================= */}
       {/* HERRAMIENTAS DE MARKETING: GENERADOR UTM + CONFIG META PIXEL      */}

@@ -9463,6 +9463,8 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
             <Suspense fallback={<div className="p-8 text-center text-xs font-semibold text-slate-400">Cargando analíticas de tráfico y marketing...</div>}>
               <MarketingAnalyticsTab
                 inventory={inventory}
+                orders={orders}
+                dispatchZones={dispatchZones}
                 onTodayVisitsChange={setTodaySiteVisits}
               />
             </Suspense>

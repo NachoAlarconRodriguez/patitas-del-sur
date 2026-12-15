@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Search,
@@ -12,6 +12,7 @@ import {
   Sparkles,
   ExternalLink,
   SlidersHorizontal,
+  MapPin,
 } from 'lucide-react';
 import SEOHead from '../components/SEOHead';
 import { getCollectionPageSchema, getBreadcrumbSchema } from '../utils/schemaGenerators';
@@ -39,7 +40,10 @@ import {
   trackSelectSpecies,
   trackSearch,
   trackWhatsAppClick,
+  getSavedVerifiedSector,
 } from '../services/analyticsService';
+
+const CoverageVerifierModal = lazy(() => import('../components/CoverageVerifierModal'));
 
 const normalizeText = (value) =>
   String(value || '')
@@ -90,6 +94,8 @@ export default function DigitalCatalogView({
   const [isFleetOnRoute, setIsFleetOnRoute] = useState(false);
   const [freeShippingThreshold, setFreeShippingThreshold] = useState(25000);
   const [shareToast, setShareToast] = useState('');
+  const [isCoverageModalOpen, setIsCoverageModalOpen] = useState(false);
+  const [verifiedSector, setVerifiedSector] = useState(() => getSavedVerifiedSector());
 
   // Referencias para salto suave al buscador/filtros (sin cambiar jamás la altura de la barra fija)
   const [isFiltersOutOfView, setIsFiltersOutOfView] = useState(false);
@@ -598,20 +604,41 @@ export default function DigitalCatalogView({
               </div>
             </div>
 
-            {/* Próximo despacho disponible (ancho completo, sin recortes) */}
-            <div
-              className={`flex items-center gap-1.5 text-[11.5px] font-bold leading-snug ${
-                isChristmas
-                  ? 'text-[#14532D] bg-[#F5EFE4]/85 border border-[#D97706]/20 rounded-xl px-2.5 py-1.5'
-                  : 'text-[#78350F]'
-              }`}
-            >
-              <Clock
-                className={`w-3.5 h-3.5 shrink-0 ${
-                  isChristmas ? 'text-[#B91C1C]' : 'text-[#D97706]'
+            {/* Próximo despacho disponible + verificador voluntario de cobertura/sector */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div
+                className={`flex items-center gap-1.5 text-[11.5px] font-bold leading-snug ${
+                  isChristmas
+                    ? 'text-[#14532D] bg-[#F5EFE4]/85 border border-[#D97706]/20 rounded-xl px-2.5 py-1.5'
+                    : 'text-[#78350F]'
                 }`}
-              />
-              <span>{liveDispatchSummary.label}</span>
+              >
+                <Clock
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    isChristmas ? 'text-[#B91C1C]' : 'text-[#D97706]'
+                  }`}
+                />
+                <span>{liveDispatchSummary.label}</span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsCoverageModalOpen(true)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold border transition-all active:scale-95 cursor-pointer shrink-0 ${
+                  verifiedSector?.inCoverage
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                    : verifiedSector
+                      ? 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'
+                      : 'bg-white text-[#1D1D1F] border-[#1D1D1F]/12 hover:bg-[#FEF3C7] hover:border-[#D97706]/40'
+                }`}
+              >
+                <MapPin className="w-3 h-3 text-[#D97706] shrink-0" />
+                <span className="truncate max-w-[190px]">
+                  {verifiedSector
+                    ? `${verifiedSector.sector}${verifiedSector.inCoverage ? ' · Despacho hoy' : ''}`
+                    : 'Ver cobertura en tu sector'}
+                </span>
+              </button>
             </div>
           </div>
 
@@ -1264,6 +1291,17 @@ export default function DigitalCatalogView({
             </div>
           </div>
         </div>
+      )}
+
+      {isCoverageModalOpen && (
+        <Suspense fallback={null}>
+          <CoverageVerifierModal
+            isOpen={isCoverageModalOpen}
+            onClose={() => setIsCoverageModalOpen(false)}
+            petType={petFilter || null}
+            onVerified={(res) => setVerifiedSector(res)}
+          />
+        </Suspense>
       )}
     </div>
   );

@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { MapPin } from 'lucide-react';
 import SEOHead from '../components/SEOHead';
 import { fetchProductsFromSupabase, getCachedProducts } from '../services/productsService';
 import { PRODUCTS as FALLBACK_PRODUCTS } from '../data/mockData';
@@ -12,6 +13,7 @@ import {
 import { COMPANY_INFO } from '../constants';
 import { WhatsAppIcon } from '../components/OfficialIcons';
 import { getDispatchZonesFromSupabase } from '../services/dispatchService';
+import { getSavedVerifiedSector } from '../services/analyticsService';
 import { CHRISTMAS_ASSETS, isChristmasThemeActive } from '../config/seasonalTheme';
 import { LogoSantaHatOverlay } from '../components/catalog/CatalogChristmasDecor';
 import {
@@ -19,6 +21,8 @@ import {
   HeroGentleSnow,
 } from '../components/home/HomeChristmasDecor';
 import '../styles/homeChristmas.css';
+
+const CoverageVerifierModal = lazy(() => import('../components/CoverageVerifierModal'));
 
 const REVIEWS_DATA = [
   {
@@ -174,6 +178,9 @@ export default function HomeView({
       window.removeEventListener('patitas_dispatch_zones_updated', handleZonesUpdated);
     };
   }, []);
+
+  const [isCoverageModalOpen, setIsCoverageModalOpen] = useState(false);
+  const [verifiedSector, setVerifiedSector] = useState(() => getSavedVerifiedSector());
 
   const formatCLP = (price) => {
     if (!price && price !== 0) return '$19.990';
@@ -1677,6 +1684,20 @@ export default function HomeView({
               alrededores (~9 km). Tu regalón solo tiene que disfrutar su comida; nosotros nos
               encargamos del resto.
             </p>
+            <div style={{ marginTop: '14px' }}>
+              <button
+                type="button"
+                onClick={() => setIsCoverageModalOpen(true)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#F5BA13] hover:bg-[#e5ab09] text-[#1D1D1F] text-xs sm:text-sm font-extrabold shadow-md transition-all active:scale-95 cursor-pointer"
+              >
+                <MapPin className="w-4 h-4 shrink-0" />
+                <span>
+                  {verifiedSector
+                    ? `${verifiedSector.sector}${verifiedSector.inCoverage ? ' · ¡Despacho hoy disponible!' : ' · Consultar despacho'}`
+                    : 'Verificar cobertura en tu sector'}
+                </span>
+              </button>
+            </div>
           </div>
         </section>
 
@@ -2032,6 +2053,16 @@ export default function HomeView({
           </p>
         </div>
       </footer>
+
+      {isCoverageModalOpen && (
+        <Suspense fallback={null}>
+          <CoverageVerifierModal
+            isOpen={isCoverageModalOpen}
+            onClose={() => setIsCoverageModalOpen(false)}
+            onVerified={(res) => setVerifiedSector(res)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

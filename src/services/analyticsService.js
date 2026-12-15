@@ -492,10 +492,90 @@ function emitAnalyticsEvent(eventName, fields = {}) {
       fields.search_results_count !== undefined ? fields.search_results_count : null,
     order_id: fields.order_id || null,
     value_clp: fields.value_clp !== undefined ? fields.value_clp : null,
+    ...(fields.latitude !== undefined ? { latitude: fields.latitude } : {}),
+    ...(fields.longitude !== undefined ? { longitude: fields.longitude } : {}),
+    ...(fields.sector !== undefined ? { sector: fields.sector } : {}),
+    ...(fields.city !== undefined ? { city: fields.city } : {}),
+    ...(fields.location_source !== undefined ? { location_source: fields.location_source } : {}),
+    ...(fields.in_coverage !== undefined ? { in_coverage: fields.in_coverage } : {}),
     metadata: fields.metadata || {},
   };
 
   sendEventToBackend(payload);
+}
+
+const VERIFIED_SECTOR_KEY = 'patitas_verified_sector_v1';
+
+export function getSavedVerifiedSector() {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = safeGetStorage(window.localStorage, VERIFIED_SECTOR_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.sector) return parsed;
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export function saveVerifiedSector(data) {
+  if (typeof window === 'undefined' || !data?.sector) return;
+  safeSetStorage(
+    window.localStorage,
+    VERIFIED_SECTOR_KEY,
+    JSON.stringify({
+      sector: data.sector,
+      commune: data.commune || data.city || '',
+      inCoverage: Boolean(data.inCoverage),
+      distanceKm: data.distanceKm ?? null,
+      locationSource: data.locationSource || 'manual_sector',
+      updatedAt: Date.now(),
+    })
+  );
+}
+
+export function trackLocationCheck({
+  sector,
+  city = '',
+  latitude = null,
+  longitude = null,
+  locationSource = 'manual_sector',
+  inCoverage = true,
+  distanceKm = null,
+  petType = null,
+} = {}) {
+  if (!sector) return;
+  const normalizedPet = normalizePetType(petType);
+
+  saveVerifiedSector({
+    sector,
+    commune: city,
+    inCoverage,
+    distanceKm,
+    locationSource,
+  });
+
+  emitAnalyticsEvent('location_check', {
+    pet_type: normalizedPet,
+    sector,
+    city: city || sector,
+    latitude,
+    longitude,
+    location_source: locationSource === 'gps' ? 'gps' : 'manual_sector',
+    in_coverage: Boolean(inCoverage),
+    metadata: {
+      distance_km: distanceKm !== null && distanceKm !== undefined ? String(distanceKm) : null,
+      source: locationSource,
+    },
+  });
+
+  dispatchMetaEvent('trackCustom', 'CheckCoverage', {
+    sector,
+    city: city || sector,
+    in_coverage: Boolean(inCoverage),
+    content_category: normalizedPet || 'general',
+  });
 }
 
 // =========================================================================
