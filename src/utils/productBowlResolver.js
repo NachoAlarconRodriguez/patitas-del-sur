@@ -20,6 +20,13 @@ export const BOWL_IMAGE_CATEGORIES = [
 export const BOWL_IMAGE_BANK = [
   // Carnes y Aves
   {
+    id: 'patas-pollo',
+    label: 'Patas de Pollo Deshidratadas',
+    category: 'Carnes y Aves',
+    url: '/images/bowl/ing-patas-pollo.webp',
+    keywords: ['patas de pollo', 'pata de pollo', 'patitas de pollo'],
+  },
+  {
     id: 'pollo',
     label: 'Pollo',
     category: 'Carnes y Aves',
