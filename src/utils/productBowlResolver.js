@@ -76,6 +76,13 @@ export const BOWL_IMAGE_BANK = [
     keywords: ['pato'],
   },
   {
+    id: 'casquitos-cerdo',
+    label: 'Casquitos de Cerdo Deshidratados',
+    category: 'Carnes y Aves',
+    url: '/images/bowl/ing-casquitos-cerdo.webp',
+    keywords: ['casquitos de cerdo', 'casquito de cerdo', 'casquitos', 'casquito', 'pezuna'],
+  },
+  {
     id: 'cerdo',
     label: 'Cerdo / Jabalí',
     category: 'Carnes y Aves',
