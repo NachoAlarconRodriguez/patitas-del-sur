@@ -27,6 +27,13 @@ export const BOWL_IMAGE_BANK = [
     keywords: ['pollo', 'ave', 'aves', 'pechuga', 'gallina'],
   },
   {
+    id: 'menudillos',
+    label: 'Menudillos / Órganos Frescos',
+    category: 'Carnes y Aves',
+    url: '/images/bowl/ing-menudillos.webp',
+    keywords: ['menudillos de pollo', 'menudillos', 'menudillo', 'higado de pollo', 'corazon de pollo', 'visceras', 'organos', 'rinon'],
+  },
+  {
     id: 'pavo',
     label: 'Pavo',
     category: 'Carnes y Aves',
