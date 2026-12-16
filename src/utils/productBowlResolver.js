@@ -55,6 +55,13 @@ export const BOWL_IMAGE_BANK = [
     keywords: ['cordero', 'borrego', 'ovino'],
   },
   {
+    id: 'traqueas-res',
+    label: 'Tráqueas de Res Deshidratadas',
+    category: 'Carnes y Aves',
+    url: '/images/bowl/ing-traqueas-res.webp',
+    keywords: ['traqueas de res', 'traquea de res', 'traqueas', 'traquea'],
+  },
+  {
     id: 'vacuno',
     label: 'Vacuno / Res',
     category: 'Carnes y Aves',
