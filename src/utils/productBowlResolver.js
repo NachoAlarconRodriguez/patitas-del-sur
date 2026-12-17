@@ -196,6 +196,13 @@ export const BOWL_IMAGE_BANK = [
 
   // Verduras y Legumbres
   {
+    id: 'alfalfa-pellet',
+    label: 'Alfalfa / Pellet de Alfalfa',
+    category: 'Verduras y Legumbres',
+    url: '/images/bowl/ing-alfalfa-pellet.webp',
+    keywords: ['pellet de alfalfa', 'pellets de alfalfa', 'alfalfa seleccionada', 'alfalfa', 'heno', 'forraje'],
+  },
+  {
     id: 'zanahoria',
     label: 'Zanahoria',
     category: 'Verduras y Legumbres',
