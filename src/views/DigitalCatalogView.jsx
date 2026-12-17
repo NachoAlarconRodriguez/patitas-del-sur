@@ -426,8 +426,8 @@ export default function DigitalCatalogView({
   };
 
   // Registrar búsquedas en el Catálogo Digital con debounce
-  const filteredCountRef = useRef(filteredProducts.length);
-  filteredCountRef.current = filteredProducts.length;
+  const filteredCountRef = useRef(totalMatches);
+  filteredCountRef.current = totalMatches;
 
   useEffect(() => {
     const cleanQ = searchQuery.trim();

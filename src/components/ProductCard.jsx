@@ -288,12 +288,16 @@ export default function ProductCard({ product, onSelectProduct: _onSelectProduct
             ))}
           </div>
 
-          <span
-            className="text-[#FDE68A] text-base leading-none shrink-0 drop-shadow-[0_2px_4px_rgba(0,0,0,0.65)] -rotate-6 hidden sm:inline-block"
-            style={{ fontFamily: 'var(--font-hand)' }}
-          >
-            {isDog ? '¡favorito de Kira!' : '¡aprobado por Jack!'}
-          </span>
+          {speciesCfg?.hero?.mascotNote && (
+            <span
+              className="text-[#FDE68A] text-base leading-none shrink-0 drop-shadow-[0_2px_4px_rgba(0,0,0,0.65)] -rotate-6 hidden sm:inline-block"
+              style={{ fontFamily: 'var(--font-hand)' }}
+            >
+              {speciesCfg.id === 'perros'
+                ? '¡favorito de Kira!'
+                : speciesCfg.hero.mascotNote}
+            </span>
+          )}
         </div>
       </Link>
 

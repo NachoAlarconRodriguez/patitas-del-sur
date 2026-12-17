@@ -217,7 +217,7 @@ export default function ProductDetailView({ onAddToCart, onSelectProduct, cartIt
 
   // Derivar la lista de imágenes del producto (o exclusivamente del sabor activo en familias de sabores)
   const productImages = useMemo(() => {
-    if (!product) return [isDog ? '/images/hero_dog.png' : '/images/cat_food_tuna.png'];
+    if (!product) return [speciesCfg?.fallbackImage || '/images/product-placeholder.webp'];
 
     const isPlaceholderImg = (img) =>
       typeof img === 'string' && img.includes('photo-1568640347023-a616a30bc3bd');
@@ -254,7 +254,7 @@ export default function ProductDetailView({ onAddToCart, onSelectProduct, cartIt
       list.push(resolveProductImage(product));
     }
     return list;
-  }, [product, activeVariant, isDog]);
+  }, [product, activeVariant, speciesCfg?.fallbackImage]);
 
   const isNonFood = useMemo(() => isNonFoodProduct(displayProduct), [displayProduct]);
   const canShowFeedingCalc = useMemo(
@@ -730,7 +730,11 @@ export default function ProductDetailView({ onAddToCart, onSelectProduct, cartIt
               <div className="absolute top-4 right-4 z-10">
                 <span className="px-3.5 py-1.5 rounded-full text-xs font-black bg-white/90 text-slate-800 border border-slate-200 shadow-sm backdrop-blur-md flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-[#F5BA13]" />
-                  {isDog ? 'Kira 🐶' : 'Jack 🐱'}
+                  {speciesCfg?.id === 'perros'
+                    ? 'Kira 🐶'
+                    : speciesCfg?.id === 'gatos'
+                      ? 'Jack 🐱'
+                      : `${speciesCfg?.label || 'Mascotas'} ${speciesCfg?.emoji || '🐾'}`}
                 </span>
               </div>
 
