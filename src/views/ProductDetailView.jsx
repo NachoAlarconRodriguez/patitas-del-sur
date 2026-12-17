@@ -15,6 +15,7 @@ import ProductIngredientsBowl from '../components/ProductIngredientsBowl';
 import FeedingCalculatorTab from '../components/product/FeedingCalculatorTab';
 import SEOHead from '../components/SEOHead';
 import { isNonFoodProduct } from '../utils/productNutrition';
+import { getSpeciesConfig } from '../config/speciesConfig';
 import { getProductSchema, getBreadcrumbSchema } from '../utils/schemaGenerators';
 import { trackViewProduct } from '../services/analyticsService';
 import {
@@ -103,7 +104,8 @@ export default function ProductDetailView({ onAddToCart, onSelectProduct, cartIt
     return allProducts.find((p) => String(p.id) === String(id) || String(p.sku) === String(id)) || null;
   }, [allProducts, id]);
 
-  const isDog = product?.petType === 'perros';
+  const speciesCfg = getSpeciesConfig(product?.petType || product?.pet_type);
+  const isDog = speciesCfg?.id === 'perros';
 
   // Registrar visualización de producto (Capa 1 + Meta Pixel ViewContent)
   const lastTrackedProductIdRef = useRef(null);
@@ -255,6 +257,17 @@ export default function ProductDetailView({ onAddToCart, onSelectProduct, cartIt
   }, [product, activeVariant, isDog]);
 
   const isNonFood = useMemo(() => isNonFoodProduct(displayProduct), [displayProduct]);
+  const canShowFeedingCalc = useMemo(
+    () =>
+      !isNonFood &&
+      Boolean(
+        speciesCfg?.hasFeedingCalculator ||
+          (displayProduct?.feedingGuide &&
+            Array.isArray(displayProduct.feedingGuide.rows) &&
+            displayProduct.feedingGuide.rows.length > 0)
+      ),
+    [isNonFood, speciesCfg, displayProduct]
+  );
 
   // Análisis garantizado clasificado: 4 métricas principales fijas (alimentos) o especificaciones técnicas (arenas/accesorios)
   const { primaryGuaranteed, secondaryGuaranteed } = useMemo(() => {
@@ -628,12 +641,12 @@ export default function ProductDetailView({ onAddToCart, onSelectProduct, cartIt
         canonical={`/producto/${product.id}`}
         ogImage={productImages[0] || product.image}
         ogType="product"
-        keywords={`${product.name}, ${product.brand || ''}, alimento ${isDog ? 'perros' : 'gatos'} frutillar, comida mascotas frutillar, despacho frutillar`}
+        keywords={`${product.name}, ${product.brand || ''}, alimento ${(speciesCfg?.label || 'mascotas').toLowerCase()} frutillar, comida mascotas frutillar, despacho frutillar`}
         jsonLd={[
           getProductSchema(product, { images: productImages, displayProduct }),
           getBreadcrumbSchema([
             { name: 'Inicio', url: '/' },
-            { name: isDog ? 'Perros' : 'Gatos', url: isDog ? '/perros' : '/gatos' },
+            { name: speciesCfg?.label || 'Perros', url: speciesCfg?.route || '/perros' },
             { name: product.name, url: `/producto/${product.id}` },
           ]),
         ]}
@@ -655,8 +668,8 @@ export default function ProductDetailView({ onAddToCart, onSelectProduct, cartIt
           <div className="hidden sm:flex items-center gap-2 text-xs font-bold text-slate-400">
             <Link to="/" className="hover:text-slate-700">Portada</Link>
             <ChevronRight className="w-3 h-3" />
-            <Link to={isDog ? "/perros" : "/gatos"} className="hover:text-slate-700">
-              {isDog ? "Perros 🐶" : "Gatos 🐱"}
+            <Link to={speciesCfg?.route || '/perros'} className="hover:text-slate-700">
+              {speciesCfg ? `${speciesCfg.label} ${speciesCfg.emoji}` : 'Perros 🐶'}
             </Link>
             <ChevronRight className="w-3 h-3" />
             <span className="text-slate-900 font-extrabold truncate max-w-xs">{product.name}</span>
@@ -1008,17 +1021,17 @@ export default function ProductDetailView({ onAddToCart, onSelectProduct, cartIt
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={activeTab === 'ingredientes' || (isNonFood && activeTab === 'racion')}
+                  aria-selected={activeTab === 'ingredientes' || (!canShowFeedingCalc && activeTab === 'racion')}
                   onClick={() => setActiveTab('ingredientes')}
                   className={`group flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-full text-xs sm:text-[13px] font-extrabold tracking-tight transition-all duration-200 shrink-0 cursor-pointer active:scale-95 ${
-                    activeTab === 'ingredientes' || (isNonFood && activeTab === 'racion')
+                    activeTab === 'ingredientes' || (!canShowFeedingCalc && activeTab === 'racion')
                       ? 'bg-[#141414] text-white shadow-[0_6px_16px_-4px_rgba(20,20,20,0.28)]'
                       : 'bg-transparent text-stone-600 hover:bg-white/90 hover:text-[#141414] hover:shadow-2xs'
                   }`}
                 >
                   <span
                     className={`w-6 h-6 rounded-full flex items-center justify-center transition-colors ${
-                      activeTab === 'ingredientes' || (isNonFood && activeTab === 'racion')
+                      activeTab === 'ingredientes' || (!canShowFeedingCalc && activeTab === 'racion')
                         ? 'bg-[#F5BA13] text-[#141414]'
                         : 'bg-white/80 text-[#D97706] group-hover:bg-[#FEF3C7]'
                     }`}
@@ -1028,7 +1041,7 @@ export default function ProductDetailView({ onAddToCart, onSelectProduct, cartIt
                   <span>{isNonFood ? 'Ficha & Características' : 'Ingredientes & Análisis'}</span>
                 </button>
 
-                {!isNonFood && (
+                {canShowFeedingCalc && (
                   <button
                     type="button"
                     role="tab"
@@ -1104,10 +1117,12 @@ export default function ProductDetailView({ onAddToCart, onSelectProduct, cartIt
             </div>
 
             {/* TAB 1: PLATO INTERACTIVO + ANÁLISIS (ALIMENTOS) / FICHA & CARACTERÍSTICAS (ARENAS) */}
-            {(activeTab === 'ingredientes' || (isNonFood && activeTab === 'racion')) && (
+            {(activeTab === 'ingredientes' || (!canShowFeedingCalc && activeTab === 'racion')) && (
               <div className="space-y-5 pt-0.5 animate-in fade-in duration-200">
-                {/* 1. Interactive Ingredients Bowl Explorer (solo alimentos) */}
-                {!isNonFood && <ProductIngredientsBowl product={displayProduct} embedded={true} />}
+                {/* 1. Interactive Ingredients Bowl Explorer (solo alimentos con bowl habilitado o ingredientes propios) */}
+                {!isNonFood && (speciesCfg?.hasBowlView || Boolean(displayProduct?.bowlConfig) || ingredientList.length > 0) && (
+                  <ProductIngredientsBowl product={displayProduct} embedded={true} />
+                )}
 
                 {/* 2. Análisis Nutricional Garantizado / Especificaciones + Composición */}
                 <div
@@ -1296,8 +1311,8 @@ export default function ProductDetailView({ onAddToCart, onSelectProduct, cartIt
               </div>
             )}
 
-            {/* TAB 2: GUÍA DE ALIMENTACIÓN DIARIA (FORMULARIO MULTI-PASOS, SOLO ALIMENTOS) */}
-            {!isNonFood && activeTab === 'racion' && (
+            {/* TAB 2: GUÍA DE ALIMENTACIÓN DIARIA (FORMULARIO MULTI-PASOS, SOLO ALIMENTOS ELEGIBLES) */}
+            {canShowFeedingCalc && activeTab === 'racion' && (
               <FeedingCalculatorTab
                 product={displayProduct}
                 isDog={isDog}
@@ -1391,7 +1406,7 @@ export default function ProductDetailView({ onAddToCart, onSelectProduct, cartIt
               <h2 className="text-2xl md:text-3xl font-black text-slate-900">También te puede gustar</h2>
             </div>
             <Link
-              to={isDog ? "/perros" : "/gatos"}
+              to={speciesCfg?.route || '/perros'}
               className="text-xs font-extrabold text-slate-700 hover:text-[#D97706] flex items-center gap-1 transition-colors"
             >
               Ver todo el catálogo <ChevronRight className="w-4 h-4" />

@@ -32,10 +32,12 @@ export const INITIAL_COUPON_OPTIONS = [
 ];
 
 export const INVOICE_PRODUCT_CATEGORIES = [
-  { value: 'Alimento Seco', label: '🥣 Alimento Seco' },
+  { value: 'Alimento Seco', label: '🥣 Alimento Seco / Pellet' },
   { value: 'Alimento Húmedo', label: '🥫 Alimento Húmedo (Latas/Pouch)' },
+  { value: 'Heno & Forraje', label: '🌿 Heno & Forraje' },
   { value: 'Snacks Naturales', label: '🍖 Snacks & Premios' },
   { value: 'Arena Sanitaria', label: '🏖️ Arena Sanitaria' },
+  { value: 'Sustratos & Lechos', label: '🪵 Sustratos & Lechos' },
   { value: 'Farmacia & Salud', label: '💊 Farmacia & Suplementos' },
   { value: 'Accesorios & Juguetes', label: '🎾 Accesorios & Juguetes' },
   { value: 'Higiene & Cuidados', label: '🧴 Higiene & Cuidados' },

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Search, Layers, Dumbbell, Scale, Bone, RefreshCw, X, Check, ChevronDown } from 'lucide-react';
 import { BRANDS } from '../data/mockData';
+import { getSpeciesConfig } from '../config/speciesConfig';
 
 /**
  * Componente individual de Lista Desplegable (Dropdown) para filtros
@@ -330,7 +331,7 @@ export default function AdvancedFilterPanel({
                 className="font-extrabold text-sm text-[#1D1D1F] tracking-tight leading-none"
                 style={{ fontFamily: 'var(--font-display)' }}
               >
-                {petType === 'gatos' ? 'Filtrar Recetas para Gatos' : 'Filtrar Recetas para Perros'}
+                Filtrar Productos para {getSpeciesConfig(petType)?.label || 'Mascotas'}
               </div>
               <div className="text-[11px] font-semibold text-slate-500 mt-0.5">
                 {isLoading ? (

@@ -2,6 +2,12 @@ import React, { useState, useMemo, useEffect, useRef, useCallback, useId, lazy, 
 import { Link } from 'react-router-dom';
 import SEOHead from '../components/SEOHead';
 import {
+  SPECIES_LIST,
+  getSpeciesBadgeLabel,
+  getSpeciesEmoji,
+  normalizeSpeciesId,
+} from '../config/speciesConfig';
+import {
   Ticket,
   Globe,
   Banknote,
@@ -1572,11 +1578,14 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
     ];
   }, [inventory]);
 
-  const inventoryPetTypeOptions = [
-    { value: 'todos', label: 'Perros & Gatos' },
-    { value: 'perros', label: '🐶 Perros' },
-    { value: 'gatos', label: '🐱 Gatos' },
-  ];
+  const inventoryPetTypeOptions = useMemo(
+    () => [
+      { value: 'todos', label: 'Todas las Especies' },
+      ...SPECIES_LIST.map((sp) => ({ value: sp.id, label: `${sp.emoji} ${sp.label}` })),
+      { value: 'ambos', label: '🐾 Varios / Ambos' },
+    ],
+    []
+  );
 
   const inventoryStockFilterOptions = useMemo(() => {
     const lowCount = inventory.filter((p) => p.stock <= (p.minStock || 5) || p.status === 'stock_bajo').length;
@@ -1651,10 +1660,9 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
         inventoryCategoryFilter === 'todas' ||
         (p.category && p.category.toLowerCase().trim() === inventoryCategoryFilter.toLowerCase().trim());
 
-      const pPetType = (
-        p.petType ||
-        (p.category && p.category.toLowerCase().includes('gato') ? 'gatos' : 'perros')
-      ).toLowerCase();
+      const pPetType =
+        normalizeSpeciesId(p.petType || p.pet_type) ||
+        (p.category && p.category.toLowerCase().includes('gato') ? 'gatos' : 'perros');
 
       const matchPetType =
         inventoryPetTypeFilter === 'todos' ||
@@ -7076,8 +7084,11 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
     const avgTicket = periodOrdersCount > 0 ? Math.round(periodSales / periodOrdersCount) : 0;
 
     // Distribución real por especie: ítem por ítem cruzando con petType real del inventario
-    let dogSales = 0;
-    let catSales = 0;
+    const salesBySpecies = {};
+    SPECIES_LIST.forEach((sp) => {
+      salesBySpecies[sp.id] = 0;
+    });
+
     activeOrders.forEach((o) => {
       const orderTotal = Number(o.total) || 0;
       if (orderTotal <= 0) return;
@@ -7087,54 +7098,78 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
           ? o.items
           : [{ name: o.product || '', format: o.format || '', quantity: o.qty || 1, subtotal: orderTotal, productId: o.productId }];
 
-      let orderDogSub = 0;
-      let orderCatSub = 0;
+      const orderSpeciesSubs = {};
+      let subTotal = 0;
 
       itemsList.forEach((it) => {
         const qty = Number(it.quantity || it.qty || 1) || 1;
         const lineSub = Number(it.subtotal) || (Number(it.unitPrice || it.price || 0) * qty) || 1;
         const matchedProd = resolveInventoryVariant(inventory, it);
-        const prodPetType = String(matchedProd?.petType || matchedProd?.pet_type || '').toLowerCase();
+        const prodSpecies = normalizeSpeciesId(matchedProd?.petType || matchedProd?.pet_type || it.petType || it.pet_type);
         const prodCategory = String(matchedProd?.category || '').toLowerCase();
         const itemNameLower = String(it.name || '').toLowerCase();
 
-        let isCatItem = false;
-        if (prodPetType.includes('gato') || prodPetType.includes('cat') || prodPetType.includes('felin')) {
-          isCatItem = true;
-        } else if (prodPetType.includes('perro') || prodPetType.includes('dog') || prodPetType.includes('canin')) {
-          isCatItem = false;
-        } else if (
-          prodCategory.includes('arena') ||
-          itemNameLower.includes('gato') ||
-          itemNameLower.includes('felin') ||
-          itemNameLower.includes('arena') ||
-          itemNameLower.includes('sanitaria')
-        ) {
-          isCatItem = true;
-        } else {
-          isCatItem = String(o.petType || '').toLowerCase().includes('gato');
+        let resolvedSpecies = prodSpecies && prodSpecies !== 'ambos' ? prodSpecies : null;
+        if (!resolvedSpecies) {
+          if (itemNameLower.includes('conejo') || prodCategory.includes('heno')) {
+            resolvedSpecies = 'conejos';
+          } else if (itemNameLower.includes('peces') || itemNameLower.includes('acuario')) {
+            resolvedSpecies = 'peces';
+          } else if (itemNameLower.includes('gallina') || itemNameLower.includes('ponedora') || itemNameLower.includes('corral')) {
+            resolvedSpecies = 'aves-de-corral';
+          } else if (
+            prodCategory.includes('arena') ||
+            itemNameLower.includes('gato') ||
+            itemNameLower.includes('felin') ||
+            itemNameLower.includes('arena') ||
+            itemNameLower.includes('sanitaria')
+          ) {
+            resolvedSpecies = 'gatos';
+          } else {
+            const fromOrder = normalizeSpeciesId(o.petType || o.pet_type);
+            resolvedSpecies = fromOrder && fromOrder !== 'ambos' ? fromOrder : 'perros';
+          }
         }
 
-        if (isCatItem) {
-          orderCatSub += lineSub;
-        } else {
-          orderDogSub += lineSub;
-        }
+        orderSpeciesSubs[resolvedSpecies] = (orderSpeciesSubs[resolvedSpecies] || 0) + lineSub;
+        subTotal += lineSub;
       });
 
-      const subTotal = orderDogSub + orderCatSub;
       if (subTotal > 0) {
-        const allocatedCat = Math.round((orderCatSub / subTotal) * orderTotal);
-        catSales += allocatedCat;
-        dogSales += orderTotal - allocatedCat;
+        let allocated = 0;
+        const entries = Object.entries(orderSpeciesSubs);
+        entries.forEach(([spId, spSub], idx) => {
+          const share = idx === entries.length - 1
+            ? orderTotal - allocated
+            : Math.round((spSub / subTotal) * orderTotal);
+          allocated += share;
+          salesBySpecies[spId] = (salesBySpecies[spId] || 0) + share;
+        });
       } else {
-        dogSales += orderTotal;
+        salesBySpecies.perros = (salesBySpecies.perros || 0) + orderTotal;
       }
     });
 
-    const totalDogCat = dogSales + catSales;
-    const perrosPercent = totalDogCat > 0 ? Math.round((dogSales / totalDogCat) * 100) : 0;
-    const gatosPercent = totalDogCat > 0 ? 100 - perrosPercent : 0;
+    const dogSales = salesBySpecies.perros || 0;
+    const catSales = salesBySpecies.gatos || 0;
+    const totalAllSpeciesSales = Object.values(salesBySpecies).reduce((acc, v) => acc + v, 0);
+
+    const speciesBreakdown = SPECIES_LIST.map((sp) => {
+      const amount = salesBySpecies[sp.id] || 0;
+      const pct = totalAllSpeciesSales > 0 ? Math.round((amount / totalAllSpeciesSales) * 100) : 0;
+      return {
+        id: sp.id,
+        label: sp.label,
+        emoji: sp.emoji,
+        color: sp.color,
+        amount,
+        formattedAmount: formatCLP(amount),
+        pct,
+      };
+    }).filter((row) => row.amount > 0 || row.id === 'perros' || row.id === 'gatos');
+
+    const perrosPercent = totalAllSpeciesSales > 0 ? Math.round((dogSales / totalAllSpeciesSales) * 100) : 0;
+    const gatosPercent = totalAllSpeciesSales > 0 ? Math.round((catSales / totalAllSpeciesSales) * 100) : 0;
 
     // Tasa real de pedidos entregados en el período
     const totalNonCancelled = periodNonCancelledOrders.length;
@@ -7236,6 +7271,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
         perrosAmount: formatCLP(dogSales),
         gatosPercent,
         gatosAmount: formatCLP(catSales),
+        speciesBreakdown,
       };
     }
 
@@ -7278,6 +7314,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
         perrosAmount: formatCLP(dogSales),
         gatosPercent,
         gatosAmount: formatCLP(catSales),
+        speciesBreakdown,
       };
     }
 
@@ -7339,6 +7376,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
       perrosAmount: formatCLP(dogSales),
       gatosPercent,
       gatosAmount: formatCLP(catSales),
+      speciesBreakdown,
     };
   }, [globalTimeFilter, periodNonCancelledOrders, inventory, convenios, chileDateRanges.last7Days, currentMonthName]);
 
@@ -9212,14 +9250,19 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                       </span>
                     </div>
 
-                    {/* FinSet Segmented Donut Ring */}
+                    {/* FinSet Segmented Donut Ring (Multi-Especie) */}
                     {(() => {
-                      const dogPct = Math.max(0, Math.min(100, Number(dashboardAnalyticsData.perrosPercent) || 0));
-                      const catPct = Math.max(0, Math.min(100, Number(dashboardAnalyticsData.gatosPercent) || 0));
+                      const breakdown =
+                        Array.isArray(dashboardAnalyticsData.speciesBreakdown) &&
+                        dashboardAnalyticsData.speciesBreakdown.length > 0
+                          ? dashboardAnalyticsData.speciesBreakdown
+                          : [
+                              { id: 'perros', label: 'Perros', color: '#D97706', pct: Math.max(0, Math.min(100, Number(dashboardAnalyticsData.perrosPercent) || 0)) },
+                              { id: 'gatos', label: 'Gatos', color: '#1D1D1F', pct: Math.max(0, Math.min(100, Number(dashboardAnalyticsData.gatosPercent) || 0)) },
+                            ];
                       const radius = 64;
                       const circumference = 2 * Math.PI * radius;
-                      const dogDash = (dogPct / 100) * circumference;
-                      const catDash = (catPct / 100) * circumference;
+                      let cumulativeDash = 0;
 
                       return (
                         <div className="flex flex-col items-center justify-center py-1 space-y-4">
@@ -9233,31 +9276,27 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                                 stroke="#FEF3C7"
                                 strokeWidth="16"
                               />
-                              {dogPct > 0 && (
-                                <circle
-                                  cx="80"
-                                  cy="80"
-                                  r={radius}
-                                  fill="none"
-                                  stroke="#D97706"
-                                  strokeWidth="16"
-                                  strokeLinecap="round"
-                                  strokeDasharray={`${Math.max(0, dogDash - 4)} ${circumference}`}
-                                />
-                              )}
-                              {catPct > 0 && (
-                                <circle
-                                  cx="80"
-                                  cy="80"
-                                  r={radius}
-                                  fill="none"
-                                  stroke="#1D1D1F"
-                                  strokeWidth="16"
-                                  strokeLinecap="round"
-                                  strokeDasharray={`${Math.max(0, catDash - 4)} ${circumference}`}
-                                  strokeDashoffset={-dogDash}
-                                />
-                              )}
+                              {breakdown.map((seg) => {
+                                const segPct = Math.max(0, Math.min(100, Number(seg.pct) || 0));
+                                if (segPct <= 0) return null;
+                                const segDash = (segPct / 100) * circumference;
+                                const offset = -cumulativeDash;
+                                cumulativeDash += segDash;
+                                return (
+                                  <circle
+                                    key={seg.id}
+                                    cx="80"
+                                    cy="80"
+                                    r={radius}
+                                    fill="none"
+                                    stroke={seg.color || '#D97706'}
+                                    strokeWidth="16"
+                                    strokeLinecap="round"
+                                    strokeDasharray={`${Math.max(0, segDash - 4)} ${circumference}`}
+                                    strokeDashoffset={offset}
+                                  />
+                                );
+                              })}
                             </svg>
 
                             <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-3">
@@ -9273,21 +9312,21 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
 
                           {/* Clean FinSet Legend Dots */}
                           <div className="w-full grid grid-cols-2 gap-2 text-xs">
-                            <div className="p-2.5 rounded-2xl bg-[#F8FAFC] border border-[#EAECEF] flex items-center justify-between">
-                              <span className="inline-flex items-center gap-1.5 font-semibold text-slate-600">
-                                <span className="w-2.5 h-2.5 rounded-full bg-[#D97706]" />
-                                <span>Perros</span>
-                              </span>
-                              <span className="font-extrabold text-[#111827]">{dogPct}%</span>
-                            </div>
-
-                            <div className="p-2.5 rounded-2xl bg-[#F8FAFC] border border-[#EAECEF] flex items-center justify-between">
-                              <span className="inline-flex items-center gap-1.5 font-semibold text-slate-600">
-                                <span className="w-2.5 h-2.5 rounded-full bg-[#1D1D1F]" />
-                                <span>Gatos</span>
-                              </span>
-                              <span className="font-extrabold text-[#111827]">{catPct}%</span>
-                            </div>
+                            {breakdown.map((seg) => (
+                              <div
+                                key={seg.id}
+                                className="p-2.5 rounded-2xl bg-[#F8FAFC] border border-[#EAECEF] flex items-center justify-between gap-1.5"
+                              >
+                                <span className="inline-flex items-center gap-1.5 font-semibold text-slate-600 truncate">
+                                  <span
+                                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                                    style={{ backgroundColor: seg.color || '#D97706' }}
+                                  />
+                                  <span className="truncate">{seg.label}</span>
+                                </span>
+                                <span className="font-extrabold text-[#111827] shrink-0">{seg.pct}%</span>
+                              </div>
+                            ))}
                           </div>
                         </div>
                       );
@@ -14853,7 +14892,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                           <span>Mascota</span>
                         </div>
                         <div className="font-bold text-[#111827] flex items-center gap-1.5">
-                          <span>{selectedOrderModal.petType?.toLowerCase().includes('gato') || selectedOrderModal.petType?.includes('🐱') ? '🐱' : '🐶'}</span>
+                          <span>{getSpeciesEmoji(selectedOrderModal.petType)}</span>
                           <span>{selectedOrderModal.petName || 'Mascota'}</span>
                         </div>
                         <div className="text-[10px] text-slate-500 truncate">{selectedOrderModal.petBreed || 'Mascota regalona'}</div>
@@ -17758,48 +17797,26 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                               )}
                             </div>
 
-                            {/* Categorización: Mascota (Perro / Gato / Ambos) y Categoría del Producto */}
+                            {/* Categorización: Mascota / Especie y Categoría del Producto */}
                             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 p-2 rounded-2xl bg-slate-50 border border-slate-200/70">
                               {/* 1. Mascota / Especie */}
                               <div className="sm:col-span-5">
                                 <label className="block text-slate-600 font-bold uppercase text-[10px] mb-1">
                                   Mascota / Especie
                                 </label>
-                                <div className="grid grid-cols-3 p-0.5 rounded-xl bg-white border border-slate-200 text-xs h-[35px] items-center">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUpdateInvoiceItem(item.id, { petType: 'perros' })}
-                                    className={`h-[29px] rounded-lg font-bold text-center text-[10px] transition-all cursor-pointer flex items-center justify-center gap-1 ${(item.petType || 'perros') === 'perros'
-                                      ? 'bg-[#D97706] text-white shadow-xs'
-                                      : 'text-slate-500 hover:text-slate-800'
-                                      }`}
-                                  >
-                                    <span>🐶</span>
-                                    <span>Perro</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUpdateInvoiceItem(item.id, { petType: 'gatos' })}
-                                    className={`h-[29px] rounded-lg font-bold text-center text-[10px] transition-all cursor-pointer flex items-center justify-center gap-1 ${item.petType === 'gatos'
-                                      ? 'bg-amber-500 text-white shadow-xs'
-                                      : 'text-slate-500 hover:text-slate-800'
-                                      }`}
-                                  >
-                                    <span>🐱</span>
-                                    <span>Gato</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUpdateInvoiceItem(item.id, { petType: 'ambos' })}
-                                    className={`h-[29px] rounded-lg font-bold text-center text-[10px] transition-all cursor-pointer flex items-center justify-center gap-1 ${item.petType === 'ambos'
-                                      ? 'bg-slate-800 text-white shadow-xs'
-                                      : 'text-slate-500 hover:text-slate-800'
-                                      }`}
-                                  >
-                                    <span>🐾</span>
-                                    <span>Ambos</span>
-                                  </button>
-                                </div>
+                                <CustomDropdown
+                                  value={normalizeSpeciesId(item.petType) || 'perros'}
+                                  options={[
+                                    ...SPECIES_LIST.map((sp) => ({
+                                      value: sp.id,
+                                      label: `${sp.emoji} ${sp.label}`,
+                                    })),
+                                    { value: 'ambos', label: '🐾 Varios / Ambos' },
+                                  ]}
+                                  onChange={(petVal) => handleUpdateInvoiceItem(item.id, { petType: petVal })}
+                                  buttonClassName="h-[35px] w-full px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-800 text-xs font-bold hover:border-slate-300 focus:outline-none focus:border-[#D97706]"
+                                  popoverClassName="w-56"
+                                />
                               </div>
 
                               {/* 2. Categoría del Producto */}
@@ -18225,7 +18242,7 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                                       <div className="font-bold text-slate-900 truncate max-w-[260px]">{title}</div>
                                       <div className="flex items-center gap-1 mt-0.5 flex-wrap">
                                         <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[9px] font-bold">
-                                          {it.petType === 'gatos' ? '🐱 Gato' : it.petType === 'ambos' ? '🐾 Ambos' : '🐶 Perro'}
+                                          {getSpeciesBadgeLabel(it.petType)}
                                         </span>
                                         <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200/60 text-[9px] font-bold">
                                           {it.category === 'Otro' && it.customCategory ? it.customCategory : (it.category || 'Alimento Seco')}
@@ -19976,12 +19993,16 @@ export default function AdminDashboardView({ user, onSwitchRole, onLogout }) {
                         Mascota
                       </label>
                       <select
-                        value={editingProduct.petType || 'perros'}
+                        value={normalizeSpeciesId(editingProduct.petType) || 'perros'}
                         onChange={(e) => setEditingProduct((prev) => ({ ...prev, petType: e.target.value }))}
                         className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 font-bold text-slate-900 focus:bg-white focus:border-[#D97706] focus:outline-none cursor-pointer"
                       >
-                        <option value="perros">🐶 Perros</option>
-                        <option value="gatos">🐱 Gatos</option>
+                        {SPECIES_LIST.map((sp) => (
+                          <option key={sp.id} value={sp.id}>
+                            {sp.emoji} {sp.label}
+                          </option>
+                        ))}
+                        <option value="ambos">🐾 Varios / Ambos</option>
                       </select>
                     </div>
                     <div>

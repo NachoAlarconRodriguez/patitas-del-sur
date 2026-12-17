@@ -7,6 +7,8 @@
  * - Migra al vuelo cualquier URL legacy externa guardada previamente en Supabase.
  */
 
+import { getSpeciesConfig } from '../config/speciesConfig.js';
+
 export const BOWL_BASE_IMAGE = '/images/bowl/bol-base.webp';
 
 export const BOWL_IMAGE_CATEGORIES = [
@@ -670,8 +672,52 @@ export function analyzeIngredient(rawText, petLabel = 'perro o gato', fallbackSl
 }
 
 function getDefaultWedgesForProduct(product) {
-  const isCat = (product?.petType || product?.pet_type) === 'gatos';
-  const petLabel = isCat ? 'michi' : 'perro';
+  const species = getSpeciesConfig(product?.petType || product?.pet_type);
+  const isCat = species?.id === 'gatos';
+  const isCarnivore = species?.dietProfile === 'carnivore';
+  const petLabel = species?.petLabel || 'perro';
+
+  if (!isCarnivore) {
+    return [
+      {
+        name: 'Fibra Vegetal Natural',
+        pill: 'Fibra',
+        desc: `Base vegetal rica en fibra para favorecer una digestión sana y el bienestar diario de tu ${petLabel}.`,
+        img: '/images/bowl/ing-hierbas.webp',
+      },
+      {
+        name: 'Hojas Verdes y Alfalfa',
+        pill: 'Nutrientes',
+        desc: 'Aporte equilibrado de vitaminas, clorofila y minerales naturales de origen vegetal.',
+        img: '/images/bowl/ing-espinaca.webp',
+      },
+      {
+        name: 'Zanahoria y Raíces',
+        pill: 'Vitamina A',
+        desc: 'Betacarotenos y antioxidantes naturales que apoyan la vitalidad y el sistema inmune.',
+        img: '/images/bowl/ing-zanahoria.webp',
+      },
+      {
+        name: 'Granos y Cereales Seleccionados',
+        pill: 'Energía',
+        desc: 'Fuente balanceada de energía estable y fácil asimilación diaria.',
+        img: '/images/bowl/ing-arroz-avena.webp',
+      },
+      {
+        name: 'Hierbas Aromáticas',
+        pill: 'Digestión',
+        desc: 'Botánicos suaves que promueven palatabilidad natural y confort digestivo.',
+        img: '/images/bowl/ing-hierbas.webp',
+      },
+      {
+        name: 'Vitaminas y Minerales',
+        pill: 'Equilibrio',
+        desc: `Micronutrientes esenciales formulados para complementar la dieta diaria de tu ${petLabel}.`,
+        img: '/images/bowl/ing-minerales.webp',
+      },
+    ];
+  }
+
   const mainProt = product?.mainProtein || product?.main_protein || 'Pollo';
   const protPct = product?.proteinPercent || (product?.proteinValue ? `${product.proteinValue}%` : '');
 
@@ -722,8 +768,8 @@ function getDefaultWedgesForProduct(product) {
  * tomando exactamente los 6 primeros ingredientes registrados en el producto.
  */
 export function buildWedgesFromFirstSixIngredients(product = {}) {
-  const isCat = (product?.petType || product?.pet_type) === 'gatos';
-  const petLabel = isCat ? 'michi' : 'perro';
+  const species = getSpeciesConfig(product?.petType || product?.pet_type);
+  const petLabel = species?.petLabel || 'perro';
   const rawIngredients = Array.isArray(product?.ingredients)
     ? product.ingredients.filter((i) => i && String(i).trim()).slice(0, 6)
     : [];
@@ -749,8 +795,8 @@ export function buildWedgesFromFirstSixIngredients(product = {}) {
 }
 
 export function resolveProductBowlData(product = {}) {
-  const isCat = (product?.petType || product?.pet_type) === 'gatos';
-  const petLabel = isCat ? 'michi' : 'perro';
+  const species = getSpeciesConfig(product?.petType || product?.pet_type);
+  const petLabel = species?.petLabel || 'perro';
   const rawIngredients = Array.isArray(product?.ingredients)
     ? product.ingredients.filter((i) => i && String(i).trim())
     : [];

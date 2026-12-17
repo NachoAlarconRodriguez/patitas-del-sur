@@ -4,6 +4,7 @@
  */
 
 import { COMPANY_INFO, SITE_URL } from '../constants.js';
+import { getSpeciesConfig } from '../config/speciesConfig.js';
 
 export const BASE_URL = String(SITE_URL || COMPANY_INFO.url || 'https://www.patitas-delsur.cl').replace(/\/+$/, '');
 
@@ -187,9 +188,9 @@ export function getProductSchema(product, options = {}) {
   if (!product) return null;
 
   const effective = options.displayProduct || product;
-  const petTypeRaw = String(product.petType || product.pet_type || '').toLowerCase();
-  const isDog = petTypeRaw !== 'gatos';
-  const categoryLabel = isDog ? 'Alimento para Perros' : 'Alimento para Gatos';
+  const speciesCfg = getSpeciesConfig(product.petType || product.pet_type);
+  const categoryLabel = speciesCfg?.catalogTitle || 'Alimento para Mascotas';
+  const speciesLabelLower = (speciesCfg?.label || 'mascotas').toLowerCase();
   const productUrl = `${BASE_URL}/producto/${encodeURIComponent(String(product.id))}`;
 
   const rawImages = [];
@@ -321,7 +322,7 @@ export function getProductSchema(product, options = {}) {
     name: product.name,
     image: rawImages,
     description: tagline
-      ? `${tagline}. Alimento para ${isDog ? 'perros' : 'gatos'} con despacho a domicilio en Frutillar y alrededores (urbano y parcelaciones).`
+      ? `${tagline}. Alimento para ${speciesLabelLower} con despacho a domicilio en Frutillar y alrededores (urbano y parcelaciones).`
       : `${product.name} disponible en Patitas del Sur con despacho a domicilio el mismo día en Frutillar y alrededores, Región de Los Lagos.`,
     sku: String(effective.sku || product.sku || product.id),
     category: categoryLabel,

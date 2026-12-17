@@ -1,10 +1,10 @@
 import React, { useState, useMemo } from 'react';
 import { ChevronDown, HelpCircle, MessageSquare } from 'lucide-react';
 import { COMPANY_INFO } from '../constants';
-import { PERROS_FAQS, GATOS_FAQS, GENERAL_FAQS, FRUTILLAR_FAQS } from '../data/faqData';
+import { PERROS_FAQS, GATOS_FAQS, GENERAL_FAQS, FRUTILLAR_FAQS, SPECIES_FAQS_MAP } from '../data/faqData';
 
 export default function FAQSection({
-  type = 'all', // 'all' | 'perros' | 'gatos' | 'frutillar'
+  type = 'all', // 'all' | 'perros' | 'gatos' | 'conejos' | 'peces' | 'aves-de-corral' | 'frutillar'
   faqs = null,
   title = 'Preguntas Frecuentes sobre Nutrición y Despacho en Frutillar',
   subtitle = 'Respuestas claras y directas sobre alimentación natural, despacho a domicilio en Frutillar y medios de pago.',
@@ -17,11 +17,8 @@ export default function FAQSection({
     if (type === 'frutillar') {
       return FRUTILLAR_FAQS;
     }
-    if (type === 'perros') {
-      return [...PERROS_FAQS, ...GENERAL_FAQS.slice(0, 2)];
-    }
-    if (type === 'gatos') {
-      return [...GATOS_FAQS, ...GENERAL_FAQS.slice(0, 2)];
+    if (SPECIES_FAQS_MAP[type]) {
+      return [...SPECIES_FAQS_MAP[type], ...GENERAL_FAQS.slice(0, 2)];
     }
     return [...PERROS_FAQS, ...GATOS_FAQS, ...GENERAL_FAQS];
   }, [type, faqs]);

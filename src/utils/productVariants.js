@@ -1,3 +1,5 @@
+import { getSpeciesConfig } from '../config/speciesConfig.js';
+
 /**
  * Utilidades para agrupación inteligente y gestión de variantes y formatos
  * entre el catálogo público y el inventario de bodega.
@@ -739,7 +741,11 @@ export function resolveProductImage(product) {
     return img;
   }
 
-  // Fallback seguro de alta fidelidad según especie
+  // Fallback seguro según especie desde configuración centralizada
+  const species = getSpeciesConfig(petType);
+  if (species?.fallbackImage) {
+    return species.fallbackImage;
+  }
   return isCat ? '/images/cat_salmon_bag.png' : '/images/dog_food_salmon.png';
 }
 

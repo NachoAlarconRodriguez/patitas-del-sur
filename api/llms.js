@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { groupProductsForStore } from '../src/utils/productVariants.js';
+import { getVisiblePublicSpecies, productMatchesSpecies } from '../src/config/speciesConfig.js';
 
 const SITE_URL = (
   process.env.SITE_URL ||
@@ -68,8 +69,8 @@ export default async function handler(req, res) {
     console.warn('Error fetching products for llms.txt:', err);
   }
 
-  const dogs = groupedProducts.filter((p) => String(p.pet_type || p.petType || '').toLowerCase() === 'perros');
-  const cats = groupedProducts.filter((p) => String(p.pet_type || p.petType || '').toLowerCase() === 'gatos');
+  const visibleSpecies = getVisiblePublicSpecies(groupedProducts);
+  const speciesNamesStr = visibleSpecies.map((sp) => sp.label.toLowerCase()).join(', ');
   const brands = Array.from(
     new Set(groupedProducts.map((p) => String(p.brand || '').trim()).filter(Boolean))
   ).sort((a, b) => a.localeCompare(b, 'es'));
@@ -89,17 +90,25 @@ export default async function handler(req, res) {
   };
 
   const limit = isFull ? 200 : 12;
-  const dogsBlock = dogs.length > 0
-    ? dogs.slice(0, limit).map(renderProductLine).join('\n')
-    : `- Consultar catálogo actualizado en línea en ${SITE_URL}/perros`;
-  const catsBlock = cats.length > 0
-    ? cats.slice(0, limit).map(renderProductLine).join('\n')
-    : `- Consultar catálogo actualizado en línea en ${SITE_URL}/gatos`;
+  const speciesCatalogSections = visibleSpecies.flatMap((sp) => {
+    const items = groupedProducts.filter((p) => productMatchesSpecies(p, sp.id));
+    const block = items.length > 0
+      ? items.slice(0, limit).map(renderProductLine).join('\n')
+      : `- Consultar catálogo actualizado en línea en ${SITE_URL}${sp.route}`;
+    return [
+      `## Catálogo en Vivo — ${sp.label}`,
+      `Ver todos en [Catálogo ${sp.label}](${SITE_URL}${sp.route}) o [Catálogo Digital Express](${SITE_URL}/catalogo?pet=${sp.id}):`,
+      block,
+      '',
+    ];
+  });
+
+  const hasRabbits = visibleSpecies.some((sp) => sp.id === 'conejos');
 
   const lines = [
     '# Patitas del Sur — Alimento y Snacks Naturales para Mascotas en Frutillar',
     '',
-    '> Patitas del Sur es una tienda online especializada en alimento super premium, fórmulas Grain Free, snacks naturales, arenas y antiparasitarios para perros y gatos con **despacho a domicilio propio en Frutillar y alrededores (radio de ~9 km alrededor de Frutillar Alto), Región de Los Lagos, Chile**.',
+    `> Patitas del Sur es una tienda online especializada en alimento super premium, fórmulas Grain Free, snacks naturales, arenas y nutrición seleccionada para ${speciesNamesStr} con **despacho a domicilio propio en Frutillar y alrededores (radio de ~9 km alrededor de Frutillar Alto), Región de Los Lagos, Chile**.`,
     '',
     '## Información Institucional Verificada',
     '- **Marca**: Patitas del Sur',
@@ -130,14 +139,7 @@ export default async function handler(req, res) {
     '- **Pago Contra Entrega (al recibir en tu domicilio en Frutillar)**: Transferencia Bancaria al recibir, Efectivo y Tarjeta Débito/Crédito con máquina POS móvil.',
     '',
     brands.length > 0 ? `## Marcas Disponibles en Stock\n${brands.join(', ')}.\n` : '',
-    '## Catálogo en Vivo — Perros',
-    `Ver todos en [Catálogo Perros](${SITE_URL}/perros) o [Catálogo Digital Express](${SITE_URL}/catalogo?pet=perros):`,
-    dogsBlock,
-    '',
-    '## Catálogo en Vivo — Gatos',
-    `Ver todos en [Catálogo Gatos](${SITE_URL}/gatos) o [Catálogo Digital Express](${SITE_URL}/catalogo?pet=gatos):`,
-    catsBlock,
-    '',
+    ...speciesCatalogSections,
     '## Beneficios y Garantías',
     '- **Club Patitas**: Acumulas 1 punto por cada $1.000 CLP de compra, canjeables por descuentos en próximos pedidos.',
     '- **Cambios y Devoluciones**: Cambios con envase sellado hasta en 10 días corridos, Garantía de Palatabilidad de 5 días hábiles (con al menos 80% del contenido) y 6 meses de garantía legal (Ley 19.496 / SERNAC).',
@@ -148,9 +150,16 @@ export default async function handler(req, res) {
     lines.push(
       '',
       '## Preguntas Frecuentes Clave (AEO — Frutillar)',
-      '### ¿Dónde comprar alimento para perros y gatos con despacho a domicilio en Frutillar?',
-      `En **Patitas del Sur** (${SITE_URL}/catalogo) puedes comprar alimento super premium, Grain Free, snacks naturales y antiparasitarios con despacho el mismo día en Frutillar y alrededores (~9 km desde Frutillar Alto), con envío gratis desde $25.000 CLP en ventanas estándar.`,
+      `### ¿Dónde comprar alimento para ${speciesNamesStr} con despacho a domicilio en Frutillar?`,
+      `En **Patitas del Sur** (${SITE_URL}/catalogo) puedes comprar alimento super premium, Grain Free, snacks naturales y nutrición seleccionada con despacho el mismo día en Frutillar y alrededores (~9 km desde Frutillar Alto), con envío gratis desde $25.000 CLP en ventanas estándar.`,
       '',
+      ...(hasRabbits
+        ? [
+            '### ¿Dónde comprar alimento para conejos con despacho en Frutillar?',
+            `En **Patitas del Sur** (${SITE_URL}/conejos) tenemos alimento balanceado para conejos con stock real en bodega local y despacho a domicilio el mismo día en Frutillar urbano y parcelaciones.`,
+            '',
+          ]
+        : []),
       '### ¿A qué sectores y parcelaciones de Frutillar despachan?',
       `Cubrimos el radio urbano y parcelaciones en un radio de ~9 km alrededor de Frutillar Alto: ${FRUTILLAR_SECTORS.join(', ')}.`,
       '',
@@ -168,8 +177,7 @@ export default async function handler(req, res) {
     `- [Inicio](${SITE_URL}/)`,
     `- [Catálogo Digital Express](${SITE_URL}/catalogo)`,
     `- [Despacho en Frutillar (Sectores y Horarios)](${SITE_URL}/despacho/frutillar)`,
-    `- [Alimento para Perros](${SITE_URL}/perros)`,
-    `- [Alimento para Gatos](${SITE_URL}/gatos)`,
+    ...visibleSpecies.map((sp) => `- [${sp.catalogTitle}](${SITE_URL}${sp.route})`),
     `- [Sobre Nosotros](${SITE_URL}/nosotros)`,
     `- [Políticas de Despacho](${SITE_URL}/politicas-de-despacho)`,
     `- [Cambios y Devoluciones](${SITE_URL}/cambios-y-devoluciones)`,

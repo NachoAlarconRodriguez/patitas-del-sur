@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase.js';
 import { PRODUCTS } from '../data/mockData.js';
+import { getSpeciesConfig, normalizeSpeciesId } from '../config/speciesConfig.js';
 
 /**
  * Servicio de Productos con sincronización a Supabase y fallback a catálogo local
@@ -93,6 +94,13 @@ export async function fetchProductsFromSupabase({ allowMockFallback = true } = {
         delete cleanGa._bowl_config;
         delete cleanGa._feeding_guide;
 
+        const normalizedPetType = normalizeSpeciesId(item.pet_type || item.petType) || item.pet_type || item.petType || 'perros';
+        const speciesCfg = getSpeciesConfig(normalizedPetType);
+        const isCarnivoreSpecies = speciesCfg?.dietProfile === 'carnivore';
+        const isNonFoodCat = /arena|sanitaria|higiene|accesorio|juguete|antiparasit|sustrato|viruta|lecho|jaula|bebedero|comedero|filtro|acuario|pecera|nido/i.test(
+          String(item.category || '')
+        );
+
         return {
           ...item,
           weights: safeParseJson(item.weights, ['10 kg']),
@@ -109,7 +117,7 @@ export async function fetchProductsFromSupabase({ allowMockFallback = true } = {
             : (item.animalPercent ? (Number(item.animalPercent) || item.animalPercent) : null),
           animal_percent: item.animal_percent || item.animalPercent || null,
           originalPrice: item.original_price || item.originalPrice,
-          petType: item.pet_type || item.petType,
+          petType: normalizedPetType,
           isVeterinary: item.is_veterinary ?? item.isVeterinary,
           isPaused: item.is_paused ?? item.isPaused,
           isActive: item.is_active ?? item.isActive,
@@ -118,16 +126,12 @@ export async function fetchProductsFromSupabase({ allowMockFallback = true } = {
           mainProtein:
             item.main_protein ||
             item.mainProtein ||
-            (/arena|sanitaria|higiene|accesorio|juguete|antiparasit/i.test(String(item.category || ''))
-              ? null
-              : 'Pollo'),
+            (isNonFoodCat || !isCarnivoreSpecies ? null : 'Pollo'),
           grainLevel:
             item.gama ||
             item.grain_level ||
             item.grainLevel ||
-            (/arena|sanitaria|higiene|accesorio|juguete|antiparasit/i.test(String(item.category || ''))
-              ? null
-              : 'free'),
+            (isNonFoodCat || !isCarnivoreSpecies ? null : 'free'),
           vetDetail: item.vet_detail || item.vetDetail || null,
           lifeStage: item.life_stage || item.lifeStage || 'adulto',
           unitCostNeto: item.unit_cost_neto ?? item.unitCostNeto ?? 0,
@@ -384,12 +388,14 @@ export async function updateProductInSupabase(productId, updates) {
 
     // 3. Si aún no existe en Supabase, hacer un upsert completo
     if ((!data || data.length === 0) && !error) {
+      const targetPetType = normalizeSpeciesId(updates.petType || updates.pet_type) || updates.petType || updates.pet_type || 'perros';
+      const isCarnivore = getSpeciesConfig(targetPetType)?.dietProfile === 'carnivore';
       const insertPayload = {
         id: productId,
         name: updates.name || 'Producto',
         brand: updates.brand || 'Patitas del Sur',
         category: updates.category || 'Alimento Seco',
-        pet_type: updates.petType || updates.pet_type || 'perros',
+        pet_type: targetPetType,
         price: payload.price || 0,
         unit_cost_neto: payload.unit_cost_neto || 0,
         stock: payload.stock || 0,
@@ -410,7 +416,7 @@ export async function updateProductInSupabase(productId, updates) {
         protein_value: payload.protein_value || null,
         protein_percent: payload.protein_percent || null,
         main_protein: payload.main_protein || null,
-        gama: payload.gama || 'free',
+        gama: payload.gama || (isCarnivore ? 'free' : null),
         is_veterinary: payload.is_veterinary || false,
         vet_detail: payload.vet_detail || null,
         life_stage: payload.life_stage || 'adulto',
@@ -440,12 +446,14 @@ export async function updateProductInSupabase(productId, updates) {
 
 export async function createProductInSupabase(productData) {
   try {
+    const targetPetType = normalizeSpeciesId(productData.petType || productData.pet_type) || productData.petType || productData.pet_type || 'perros';
+    const isCarnivore = getSpeciesConfig(targetPetType)?.dietProfile === 'carnivore';
     const payload = {
       id: productData.id || `PROD-${Date.now().toString().slice(-6)}`,
       name: productData.name,
       brand: productData.brand || 'Patitas del Sur',
       category: productData.category || 'Alimento Seco',
-      pet_type: productData.petType || productData.pet_type || 'perros',
+      pet_type: targetPetType,
       price: productData.salePrice || productData.price || 0,
       original_price: productData.originalPrice || productData.original_price || null,
       unit_cost_neto: productData.unitCostNeto || productData.unit_cost_neto || 0,
@@ -464,7 +472,7 @@ export async function createProductInSupabase(productData) {
       protein_value: productData.proteinValue ? Number(productData.proteinValue) : null,
       protein_percent: productData.proteinValue ? `${productData.proteinValue}%` : null,
       main_protein: productData.mainProtein || null,
-      gama: productData.grainLevel || productData.gama || 'free',
+      gama: productData.grainLevel || productData.gama || (isCarnivore ? 'free' : null),
       is_veterinary: Boolean(productData.isVeterinary),
       vet_detail: productData.vetDetail || null,
       life_stage: productData.lifeStage || 'adulto',

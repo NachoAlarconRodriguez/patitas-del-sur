@@ -19,6 +19,7 @@ import {
   getFlavorSwatchStyle,
   resolveProductImage,
 } from '../utils/productVariants';
+import { getSpeciesConfig } from '../config/speciesConfig';
 import {
   resolveDisplayProduct,
   extractGuaranteedAnalysis,
@@ -77,15 +78,17 @@ export default function ProductModal({
   const [showAllIngredients, setShowAllIngredients] = useState(false);
   const [activeImageIdx, setActiveImageIdx] = useState(0);
 
-  // Estado interno de la Calculadora de Ración (solo alimentos secos)
-  const isDog = product?.petType !== 'gatos';
+  // Estado interno de la Calculadora de Ración (solo alimentos secos elegibles)
+  const speciesCfg = getSpeciesConfig(product?.petType || product?.pet_type);
+  const isDog = speciesCfg?.id === 'perros';
   const [wizardStep, setWizardStep] = useState(1);
   const [selectedLifeStage, setSelectedLifeStage] = useState(null);
   const [selectedBreedSize, setSelectedBreedSize] = useState(null);
-  const [petWeight, setPetWeight] = useState(() => (isDog ? '10' : '4'));
+  const [petWeight, setPetWeight] = useState(() => String(speciesCfg?.defaultWeightKg || 10));
 
   // Sincronizar estado si cambia el producto o la variante inicial
   useEffect(() => {
+    const nextSpecies = getSpeciesConfig(product?.petType || product?.pet_type);
     setSelectedWeight(resolveInitialWeight(product, initialVariant));
     setQuantity(1);
     setActiveTab('summary');
@@ -94,7 +97,7 @@ export default function ProductModal({
     setWizardStep(1);
     setSelectedLifeStage(null);
     setSelectedBreedSize(null);
-    setPetWeight(product?.petType === 'gatos' ? '4' : '10');
+    setPetWeight(String(nextSpecies?.defaultWeightKg || 10));
   }, [product, initialVariant]);
 
   // Reiniciar galería y cantidad al cambiar de variante dentro de la ficha

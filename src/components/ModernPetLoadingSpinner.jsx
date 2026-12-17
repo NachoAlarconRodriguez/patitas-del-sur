@@ -53,11 +53,26 @@ const PHRASES_BY_TYPE = {
     'Sincronizando stock fresco para despacho express...',
     'Preparando catálogo con amor para tu felino...',
   ],
+  conejos: [
+    'Seleccionando alimento fresco y rico en fibra para tu conejo...',
+    'Verificando stock local para despacho hoy en Frutillar...',
+    'Preparando nutrición natural para orejas felices...',
+  ],
+  peces: [
+    'Verificando alimento balanceado para peces en stock...',
+    'Sincronizando catálogo fresco para tu acuario...',
+    'Preparando despacho el mismo día en Frutillar...',
+  ],
+  'aves-de-corral': [
+    'Verificando sacos y alimento balanceado para aves de corral...',
+    'Sincronizando stock en bodega para despacho a parcelaciones...',
+    'Preparando catálogo de nutrición para tus aves...',
+  ],
   both: [
     'Preparando selección de nutrición natural de la Patagonia...',
     'Buscando recetas 100% naturales con salmón y cordero...',
-    'Verificando stock fresco para despacho express en Puerto Varas...',
-    'Cargando las mejores recetas para perros y gatos...',
+    'Verificando stock fresco para despacho express en Frutillar...',
+    'Cargando las mejores recetas para tus mascotas...',
     'Sincronizando productos holísticos de alta calidad...',
   ],
 };

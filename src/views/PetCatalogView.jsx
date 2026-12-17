@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import ProductCard from '../components/ProductCard';
 import AdvancedFilterPanel from '../components/AdvancedFilterPanel';
 import { PRODUCTS as FALLBACK_PRODUCTS, BRANDS } from '../data/mockData';
@@ -7,6 +7,7 @@ import { fetchProductsFromSupabase, getCachedProducts } from '../services/produc
 import { supabase } from '../lib/supabase';
 import { getHiddenProductIdentifiers, isProductHidden } from '../utils/productVisibility';
 import { groupProductsForStore } from '../utils/productVariants';
+import { productMatchesSpecies } from '../config/speciesConfig';
 import SEOHead from '../components/SEOHead';
 import {
   getBreadcrumbSchema,
@@ -75,7 +76,7 @@ export default function PetCatalogView({
   const petProducts = useMemo(() => {
     const filtered = allProducts.filter(
       (p) =>
-        p.petType === config.petType &&
+        productMatchesSpecies(p, config.petType) &&
         !p.isPaused &&
         !p.is_paused &&
         p.isActive !== false &&
@@ -220,6 +221,49 @@ export default function PetCatalogView({
   };
 
   const SpinnerComponent = LoadingSpinner;
+  const isUnpublishedEmpty =
+    config.publicMode === 'when_in_stock' && !isLoading && petProducts.length === 0;
+
+  if (isUnpublishedEmpty) {
+    return (
+      <div className="pt-36 pb-24 max-w-3xl mx-auto px-6 text-center space-y-5">
+        <SEOHead
+          title={`${config.seo.breadcrumbName} · Próximamente`}
+          description="Estamos preparando el stock de esta categoría en Patitas del Sur."
+          noindex={true}
+        />
+        <span className="inline-block px-4 py-1.5 rounded-full bg-amber-500/15 text-amber-900 text-xs font-black uppercase tracking-wider">
+          Stock en preparación · Frutillar
+        </span>
+        <h1 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight">
+          Próximamente stock para {config.seo.breadcrumbName} 🐾
+        </h1>
+        <p className="text-slate-600 text-sm sm:text-base max-w-xl mx-auto leading-relaxed">
+          Apenas recibamos inventario en nuestra bodega de Frutillar habilitaremos esta sección con despacho el mismo día. Mientras tanto, explora nuestros catálogos activos:
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+          <Link
+            to="/catalogo"
+            className="px-6 py-3 rounded-full bg-[#1D1D1F] hover:bg-black text-white hover:text-[#F5BA13] text-xs sm:text-sm font-bold transition-all shadow-md"
+          >
+            Catálogo Digital
+          </Link>
+          <Link
+            to="/perros"
+            className="px-6 py-3 rounded-full bg-[#F5BA13] hover:bg-[#D97706] text-[#1D1D1F] text-xs sm:text-sm font-black transition-all shadow-md"
+          >
+            Catálogo Perros
+          </Link>
+          <Link
+            to="/gatos"
+            className="px-6 py-3 rounded-full bg-white hover:bg-slate-100 text-slate-800 border border-slate-200 text-xs sm:text-sm font-bold transition-all shadow-xs"
+          >
+            Catálogo Gatos
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="kibo-page kibo-catalog">
@@ -271,7 +315,7 @@ export default function PetCatalogView({
               <use href="#i-paw" />
             </svg>
             {config.hero.eyebrowPrefix} · {filteredProducts.length}{' '}
-            {filteredProducts.length === 1 ? 'receta en stock' : 'recetas en stock'}
+            {filteredProducts.length === 1 ? 'producto en stock' : 'productos en stock'}
           </span>
           <h1 className="h2 text-white">
             {config.hero.heading}
@@ -314,27 +358,31 @@ export default function PetCatalogView({
           </div>
         </div>
 
-        <div className="cat-hero__art" aria-hidden="true">
-          <span className="hand-note hand-note--light">
-            {config.hero.mascotNote}
-            <svg viewBox="0 0 80 50">
-              <path
-                d="M4 6 C 30 4, 58 14, 70 40 M 62 34 L 70 41 L 74 31"
-                pathLength="1"
+        {config.hero.mascotImage && (
+          <div className="cat-hero__art" aria-hidden="true">
+            {config.hero.mascotNote && (
+              <span className="hand-note hand-note--light">
+                {config.hero.mascotNote}
+                <svg viewBox="0 0 80 50">
+                  <path
+                    d="M4 6 C 30 4, 58 14, 70 40 M 62 34 L 70 41 L 74 31"
+                    pathLength="1"
+                  />
+                </svg>
+              </span>
+            )}
+            <figure className={config.hero.mascotFigureClass}>
+              <img
+                src={config.hero.mascotImage}
+                alt={config.hero.mascotAlt}
+                width={config.hero.mascotWidth}
+                height={config.hero.mascotHeight}
+                loading="eager"
+                decoding="async"
               />
-            </svg>
-          </span>
-          <figure className={config.hero.mascotFigureClass}>
-            <img
-              src={config.hero.mascotImage}
-              alt={config.hero.mascotAlt}
-              width={config.hero.mascotWidth}
-              height={config.hero.mascotHeight}
-              loading="eager"
-              decoding="async"
-            />
-          </figure>
-        </div>
+            </figure>
+          </div>
+        )}
       </section>
 
       {/* Tarjeta 2: Cuerpo del Catálogo (.card--blush) */}

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { SPECIES_LIST, getSpeciesBadgeLabel } from '../../config/speciesConfig';
 import {
   Users,
   ShoppingCart,
@@ -57,8 +58,7 @@ const SURFACE_OPTIONS = [
 
 const SPECIES_OPTIONS = [
   { id: 'all', label: 'Todas' },
-  { id: 'perros', label: '🐶 Perros' },
-  { id: 'gatos', label: '🐱 Gatos' },
+  ...SPECIES_LIST.map((sp) => ({ id: sp.id, label: `${sp.emoji} ${sp.shortLabel || sp.label}` })),
 ];
 
 const CHANNEL_LABELS = {
@@ -81,12 +81,18 @@ const IN_APP_LABELS = {
 };
 
 const UTM_DESTINATIONS = [
-  { value: '/catalogo', label: 'Catálogo Digital (Perros y Gatos)', desc: '/catalogo · Selector inicial de especie' },
-  { value: '/catalogo?pet=perros', label: 'Catálogo Digital · Solo Perros 🐶', desc: '/catalogo?pet=perros · Filtro directo canino' },
-  { value: '/catalogo?pet=gatos', label: 'Catálogo Digital · Solo Gatos 🐱', desc: '/catalogo?pet=gatos · Filtro directo felino' },
+  { value: '/catalogo', label: 'Catálogo Digital (Todas las Especies)', desc: '/catalogo · Selector inicial de especie' },
+  ...SPECIES_LIST.map((sp) => ({
+    value: `/catalogo?pet=${sp.id}`,
+    label: `Catálogo Digital · Solo ${sp.label} ${sp.emoji}`,
+    desc: `/catalogo?pet=${sp.id} · Filtro directo ${sp.label.toLowerCase()}`,
+  })),
   { value: '/', label: 'Inicio Sitio Web', desc: '/ · Portada principal de Patitas del Sur' },
-  { value: '/perros', label: 'Tienda Perros', desc: '/perros · Categoría web perros' },
-  { value: '/gatos', label: 'Tienda Gatos', desc: '/gatos · Categoría web gatos' },
+  ...SPECIES_LIST.map((sp) => ({
+    value: sp.route,
+    label: `Tienda ${sp.label} ${sp.emoji}`,
+    desc: `${sp.route} · Categoría web ${sp.label.toLowerCase()}`,
+  })),
   { value: '/despacho/frutillar', label: 'Landing Despacho Frutillar', desc: '/despacho/frutillar · Cobertura y ventanas' },
 ];
 
@@ -413,7 +419,7 @@ export default function MarketingAnalyticsTab({
     return map;
   }, [inventory]);
 
-  // Comparativa Perros vs Gatos
+  // Comparativa Multi-Especie (Perros, Gatos, Conejos, Peces, Aves de Corral...)
   const speciesData = useMemo(() => {
     const list = Array.isArray(summary?.species_comparison) ? summary.species_comparison : [];
     const empty = (pt) => ({
@@ -432,15 +438,34 @@ export default function MarketingAnalyticsTab({
       peak_hour: null,
       peak_day: null,
     });
-    const dogs = list.find((s) => s.pet_type === 'perros') || empty('perros');
-    const cats = list.find((s) => s.pet_type === 'gatos') || empty('gatos');
-    const total = Number(dogs.sessions || 0) + Number(cats.sessions || 0);
+
+    const mapped = SPECIES_LIST.map((sp) => {
+      const found = list.find((s) => s.pet_type === sp.id) || empty(sp.id);
+      return {
+        species: sp,
+        data: found,
+        sessions: Number(found.sessions || 0),
+      };
+    }).filter((entry) => entry.sessions > 0 || entry.species.id === 'perros' || entry.species.id === 'gatos');
+
+    const total = mapped.reduce((acc, entry) => acc + entry.sessions, 0);
+    const rows = mapped.map((entry) => ({
+      ...entry,
+      pct: total > 0 ? Math.round((entry.sessions * 100) / total) : Math.round(100 / Math.max(mapped.length, 1)),
+    }));
+
+    const dogs = rows.find((r) => r.species.id === 'perros')?.data || empty('perros');
+    const cats = rows.find((r) => r.species.id === 'gatos')?.data || empty('gatos');
+    const dogsPct = rows.find((r) => r.species.id === 'perros')?.pct ?? 50;
+    const catsPct = rows.find((r) => r.species.id === 'gatos')?.pct ?? 50;
+
     return {
+      rows,
       dogs,
       cats,
       total,
-      dogsPct: total > 0 ? Math.round((Number(dogs.sessions || 0) * 100) / total) : 50,
-      catsPct: total > 0 ? Math.round((Number(cats.sessions || 0) * 100) / total) : 50,
+      dogsPct,
+      catsPct,
     };
   }, [summary]);
 
@@ -479,24 +504,33 @@ export default function MarketingAnalyticsTab({
       }
     }
 
-    if (speciesData.total > 0) {
-      const leader =
-        speciesData.dogs.sessions >= speciesData.cats.sessions
-          ? { name: 'Perros', pct: speciesData.dogsPct, conv: speciesData.dogs.conversion_rate }
-          : { name: 'Gatos', pct: speciesData.catsPct, conv: speciesData.cats.conversion_rate };
-      const other =
-        leader.name === 'Perros'
-          ? { name: 'Gatos', pct: speciesData.catsPct, conv: speciesData.cats.conversion_rate }
-          : { name: 'Perros', pct: speciesData.dogsPct, conv: speciesData.dogs.conversion_rate };
+    if (speciesData.total > 0 && speciesData.rows.length > 0) {
+      const sorted = [...speciesData.rows].sort((a, b) => b.sessions - a.sessions);
+      const leaderRow = sorted[0];
+      const runnerUp = sorted[1];
+      const leader = {
+        name: leaderRow.species.label,
+        pct: leaderRow.pct,
+        conv: Number(leaderRow.data.conversion_rate || 0),
+      };
+      const other = runnerUp
+        ? {
+            name: runnerUp.species.label,
+            pct: runnerUp.pct,
+            conv: Number(runnerUp.data.conversion_rate || 0),
+          }
+        : null;
 
       const convHint =
-        Number(other.conv) > Number(leader.conv) && Number(other.conv) > 0
+        other && other.conv > leader.conv && other.conv > 0
           ? ` Sin embargo, ${other.name} convierte mejor (${other.conv}% vs ${leader.conv}%): buena oportunidad para escalar pauta de ${other.name.toLowerCase()}.`
           : ` Usa el enlace UTM específico de ${leader.name} para capitalizar esa demanda.`;
 
       insights.push({
         title: `Interés dominante: ${leader.name} (${leader.pct}%)`,
-        detail: `${leader.name} concentra el ${leader.pct}% de las sesiones con especie definida frente al ${other.pct}% de ${other.name}.${convHint}`,
+        detail: other
+          ? `${leader.name} concentra el ${leader.pct}% de las sesiones con especie definida frente al ${other.pct}% de ${other.name}.${convHint}`
+          : `${leader.name} concentra el ${leader.pct}% de las sesiones con especie definida.${convHint}`,
         tone: 'emerald',
       });
     }
@@ -992,12 +1026,12 @@ export default function MarketingAnalyticsTab({
       {/* COMPARATIVA PERROS VS GATOS + EMBUDO DE CONVERSIÓN                */}
       {/* ================================================================= */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        {/* Bloque Perros vs Gatos (7 columnas) */}
+        {/* Bloque Comparativo por Especie (7 columnas) */}
         <div className="xl:col-span-7 bg-white rounded-3xl border border-[#EAECEF] p-5 sm:p-6 shadow-2xs space-y-5">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-extrabold text-[#111827]">
-                Interés por Especie: Perros vs. Gatos
+                Interés por Especie
               </h2>
               <p className="text-xs text-slate-500 font-medium mt-0.5">
                 Compara cuánto tráfico e intención comercial genera cada catálogo (Web + Catálogo Digital)
@@ -1008,46 +1042,44 @@ export default function MarketingAnalyticsTab({
             </span>
           </div>
 
-          {/* Barra proporcional visual */}
+          {/* Barra proporcional visual multi-especie */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs font-extrabold">
-              <span className="text-amber-700">🐶 Perros · {speciesData.dogsPct}%</span>
-              <span className="text-teal-700">🐱 Gatos · {speciesData.catsPct}%</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold">
+              {speciesData.rows.map((row) => (
+                <span key={row.species.id} style={{ color: row.species.color }}>
+                  {row.species.emoji} {row.species.label} · {row.pct}%
+                </span>
+              ))}
             </div>
             <div className="h-3.5 w-full rounded-full overflow-hidden bg-slate-100 flex">
-              <div
-                className="h-full bg-[#F5BA13] transition-all duration-500"
-                style={{ width: `${speciesData.total > 0 ? speciesData.dogsPct : 50}%` }}
-              />
-              <div
-                className="h-full bg-[#0E8388] transition-all duration-500"
-                style={{ width: `${speciesData.total > 0 ? speciesData.catsPct : 50}%` }}
-              />
+              {speciesData.rows.map((row) => (
+                <div
+                  key={row.species.id}
+                  className="h-full transition-all duration-500"
+                  style={{
+                    width: `${row.pct}%`,
+                    backgroundColor: row.species.color,
+                  }}
+                />
+              ))}
             </div>
           </div>
 
-          {/* Tarjetas lado a lado */}
+          {/* Tarjetas dinámicas por especie */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            {[
-              {
-                key: 'perros',
-                title: '🐶 Catálogo Perros',
-                data: speciesData.dogs,
-                accentBg: 'bg-amber-50/70 border-amber-200/80',
-                badge: 'bg-[#F5BA13] text-[#111827]',
-              },
-              {
-                key: 'gatos',
-                title: '🐱 Catálogo Gatos',
-                data: speciesData.cats,
-                accentBg: 'bg-teal-50/60 border-teal-200/80',
-                badge: 'bg-[#0E8388] text-white',
-              },
-            ].map(({ key, title, data, accentBg, badge }) => (
-              <div key={key} className={`rounded-2xl border p-4 space-y-3 ${accentBg}`}>
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-extrabold text-[#111827]">{title}</span>
-                  <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${badge}`}>
+            {speciesData.rows.map(({ species, data }) => (
+              <div
+                key={species.id}
+                className="rounded-2xl border border-[#EAECEF] bg-[#FAF8F4]/70 p-4 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-extrabold text-[#111827]">
+                    {species.emoji} Catálogo {species.label}
+                  </span>
+                  <span
+                    className="text-[10px] font-extrabold px-2 py-0.5 rounded-full text-white shrink-0"
+                    style={{ backgroundColor: species.color }}
+                  >
                     Conv. {Number(data.conversion_rate || 0).toFixed(1)}%
                   </span>
                 </div>
@@ -1468,11 +1500,7 @@ export default function MarketingAnalyticsTab({
                           {prod.product_name || invItem?.name || prod.product_id}
                         </p>
                         <p className="text-[10px] font-semibold text-slate-500 truncate">
-                          {prod.pet_type === 'perros'
-                            ? '🐶 Perros'
-                            : prod.pet_type === 'gatos'
-                              ? '🐱 Gatos'
-                              : '🐾 Mascotas'}
+                          {prod.pet_type ? getSpeciesBadgeLabel(prod.pet_type, { plural: true }) : '🐾 Mascotas'}
                           {prod.product_brand ? ` · ${prod.product_brand}` : ''}
                           {invItem && typeof invItem.stock === 'number'
                             ? ` · Stock: ${invItem.stock}`
@@ -1535,11 +1563,7 @@ export default function MarketingAnalyticsTab({
                         “{sq.query}”
                       </p>
                       <p className="text-[10px] font-semibold text-slate-500">
-                        {sq.pet_type === 'perros'
-                          ? '🐶 Perros'
-                          : sq.pet_type === 'gatos'
-                            ? '🐱 Gatos'
-                            : 'General'}{' '}
+                        {sq.pet_type ? getSpeciesBadgeLabel(sq.pet_type, { plural: true }) : 'General'}{' '}
                         · Prom. {sq.avg_results} resultados
                       </p>
                     </div>

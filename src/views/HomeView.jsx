@@ -15,6 +15,7 @@ import { WhatsAppIcon } from '../components/OfficialIcons';
 import { getDispatchZonesFromSupabase } from '../services/dispatchService';
 import { getSavedVerifiedSector } from '../services/analyticsService';
 import { CHRISTMAS_ASSETS, isChristmasThemeActive } from '../config/seasonalTheme';
+import { getVisiblePublicSpecies } from '../config/speciesConfig';
 import { LogoSantaHatOverlay } from '../components/catalog/CatalogChristmasDecor';
 import {
   HeroCornerHolly,
@@ -241,6 +242,11 @@ export default function HomeView({
       (p) => !isProductHidden(p, hiddenProducts) && !p.isPaused && p.isActive !== false && p.is_active !== false
     );
     return groupProductsForStore(visible).slice(0, 5);
+  }, [allProducts, hiddenProducts]);
+
+  const visibleSpecies = useMemo(() => {
+    const nonHidden = allProducts.filter((p) => !isProductHidden(p, hiddenProducts));
+    return getVisiblePublicSpecies(nonHidden);
   }, [allProducts, hiddenProducts]);
 
   // MASTER KIBORY ENGINE (Single requestAnimationFrame loop + Video Frame Decoder + Scroll FX)
@@ -1145,8 +1151,11 @@ export default function HomeView({
             if (e.target.closest('a')) setMenu(false, false);
           }}
         >
-          <Link to="/perros">Perros</Link>
-          <Link to="/gatos">Gatos</Link>
+          {visibleSpecies.map((sp) => (
+            <Link key={sp.id} to={sp.route}>
+              {sp.label}
+            </Link>
+          ))}
           <Link to={user ? (user.role === 'admin' ? '/admin' : '/mi-cuenta') : '/login'}>
             {user ? user.name?.split(' ')[0] || 'Mi Cuenta' : 'Ingresar'}
           </Link>
@@ -1389,32 +1398,22 @@ export default function HomeView({
               Su marca favorita siempre en stock, directo a tu puerta hoy.
             </p>
             <div className="hero__ctas">
-              <button
-                type="button"
-                onClick={() => navigate('/perros')}
-                className="btn btn--ink btn--arrow"
-                data-in="settle"
-                style={{ '--d': '1380ms' }}
-                data-cursor-label="Ir a Perros"
-              >
-                Explorar Perros
-                <span className="btn__ico" aria-hidden="true">
-                  ↗
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('/gatos')}
-                className="btn btn--ink btn--arrow"
-                data-in="settle"
-                style={{ '--d': '1450ms' }}
-                data-cursor-label="Ir a Gatos"
-              >
-                Explorar Gatos
-                <span className="btn__ico" aria-hidden="true">
-                  ↗
-                </span>
-              </button>
+              {visibleSpecies.map((sp, idx) => (
+                <button
+                  key={sp.id}
+                  type="button"
+                  onClick={() => navigate(sp.route)}
+                  className="btn btn--ink btn--arrow"
+                  data-in="settle"
+                  style={{ '--d': `${1380 + idx * 70}ms` }}
+                  data-cursor-label={`Ir a ${sp.label}`}
+                >
+                  Explorar {sp.label}
+                  <span className="btn__ico" aria-hidden="true">
+                    ↗
+                  </span>
+                </button>
+              ))}
             </div>
           </div>
         </section>
@@ -1534,12 +1533,11 @@ export default function HomeView({
                 llegar hoy mismo a tu puerta.
               </p>
               <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                <Link className="btn btn--ghost" to="/perros">
-                  Catálogo Perros
-                </Link>
-                <Link className="btn btn--ghost" to="/gatos">
-                  Catálogo Gatos
-                </Link>
+                {visibleSpecies.map((sp) => (
+                  <Link key={sp.id} className="btn btn--ghost" to={sp.route}>
+                    Catálogo {sp.label}
+                  </Link>
+                ))}
               </div>
             </div>
           </header>

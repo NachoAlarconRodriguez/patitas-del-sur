@@ -1956,9 +1956,20 @@ export default function CartDrawer({
           cat.includes('nutricion') ||
           cat.includes('perro') ||
           cat.includes('gato') ||
+          cat.includes('conejo') ||
+          cat.includes('heno') ||
+          cat.includes('pellet') ||
+          cat.includes('peces') ||
+          cat.includes('ave') ||
           name.includes('alimento') ||
           name.includes('perro') ||
           name.includes('gato') ||
+          name.includes('conejo') ||
+          name.includes('heno') ||
+          name.includes('pellet') ||
+          name.includes('peces') ||
+          name.includes('gallina') ||
+          name.includes('ponedora') ||
           name.includes('puppy') ||
           name.includes('adult') ||
           name.includes('senior') ||

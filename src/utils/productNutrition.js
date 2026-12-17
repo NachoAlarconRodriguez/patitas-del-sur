@@ -1,4 +1,5 @@
 import { cleanIngredientName } from '../services/productsService';
+import { getSpeciesConfig } from '../config/speciesConfig';
 
 /**
  * Fusiona los atributos nutricionales específicos de la variante activa (ej. sabor)
@@ -147,8 +148,8 @@ export function extractIngredientList(displayProduct) {
 export function isNonFoodProduct(displayProduct) {
   if (!displayProduct) return false;
   const cat = String(displayProduct.category || '').toLowerCase();
-  if (/alimento|seco|h[uú]medo|lata|sobre|snack|premio/i.test(cat)) return false;
-  return /arena|sanitaria|higiene|accesorio|juguete|antiparasit|pipeta|collar/i.test(cat);
+  if (/alimento|seco|h[uú]medo|lata|sobre|snack|premio|heno|forraje|pellet/i.test(cat)) return false;
+  return /arena|sanitaria|higiene|accesorio|juguete|antiparasit|pipeta|collar|sustrato|viruta|lecho|jaula|bebedero|comedero|filtro|acuario|pecera|nido/i.test(cat);
 }
 
 /**
@@ -157,6 +158,8 @@ export function isNonFoodProduct(displayProduct) {
 export function buildNutritionHighlights(displayProduct) {
   if (!displayProduct) return [];
   const pills = [];
+  const species = getSpeciesConfig(displayProduct.petType || displayProduct.pet_type);
+  const isCarnivore = species?.dietProfile === 'carnivore';
 
   if (isNonFoodProduct(displayProduct)) {
     if (displayProduct.badge) {
@@ -183,33 +186,36 @@ export function buildNutritionHighlights(displayProduct) {
   }
 
   const isGrainFree =
-    /grain\s*free|sin\s*granos/i.test(
+    isCarnivore &&
+    (/grain\s*free|sin\s*granos/i.test(
       [displayProduct.grainLevel, displayProduct.badge, displayProduct.tagline].filter(Boolean).join(' ')
     ) ||
-    /^(bravery|acana|orijen|taste)/i.test(String(displayProduct.brand || '').trim());
+      /^(bravery|acana|orijen|taste)/i.test(String(displayProduct.brand || '').trim()));
 
   const proteinNum = displayProduct.proteinValue ?? displayProduct.proteinPercent;
   if (proteinNum) {
-    pills.push({ id: 'protein', emoji: '🥩', label: `${proteinNum}% Proteína` });
+    pills.push({ id: 'protein', emoji: isCarnivore ? '🥩' : '🌿', label: `${proteinNum}% Proteína` });
   }
 
-  if (displayProduct.animalPercent) {
+  if (displayProduct.animalPercent && isCarnivore) {
     pills.push({ id: 'animal', emoji: '🍗', label: `${displayProduct.animalPercent}% origen animal` });
   } else if (displayProduct.mainProtein) {
-    pills.push({ id: 'mainProtein', emoji: '🍖', label: displayProduct.mainProtein });
+    pills.push({ id: 'mainProtein', emoji: isCarnivore ? '🍖' : '🌿', label: displayProduct.mainProtein });
   }
 
   const stageLabel = displayProduct.targetStageLabel || displayProduct.lifeStage;
   if (stageLabel) {
-    pills.push({ id: 'stage', emoji: '🐾', label: stageLabel });
+    pills.push({ id: 'stage', emoji: species?.emoji || '🐾', label: stageLabel });
   }
 
   if (displayProduct.isVeterinary) {
     pills.push({ id: 'vet', emoji: '🩺', label: 'Receta Veterinaria' });
   } else if (isGrainFree) {
     pills.push({ id: 'grainFree', emoji: '🌾', label: 'Grain Free' });
-  } else if (displayProduct.grainLevel) {
+  } else if (displayProduct.grainLevel && isCarnivore) {
     pills.push({ id: 'grainLevel', emoji: '✨', label: displayProduct.grainLevel });
+  } else if (displayProduct.badge && pills.length < 4) {
+    pills.push({ id: 'badge', emoji: '✨', label: displayProduct.badge });
   }
 
   return pills.slice(0, 4);
@@ -218,17 +224,28 @@ export function buildNutritionHighlights(displayProduct) {
 /**
  * Determina si un producto es Alimento Seco elegible para la calculadora de ración diaria.
  * Excluye explícitamente alimento húmedo (latas, sobres, pouches, patés), arenas, snacks,
- * antiparasitarios y accesorios.
+ * antiparasitarios y accesorios. Para especies no carnívoras, requiere una guía explícita.
  */
 export function isDryFoodProduct(displayProduct) {
   if (!displayProduct) return false;
+  const species = getSpeciesConfig(displayProduct.petType || displayProduct.pet_type);
+  const hasExplicitGuide =
+    displayProduct.feedingGuide &&
+    Array.isArray(displayProduct.feedingGuide.rows) &&
+    displayProduct.feedingGuide.rows.length > 0;
+
+  // Para conejos, peces y aves de corral no aplicar tablas genéricas de perro/gato
+  if (species && !species.hasFeedingCalculator) {
+    return Boolean(hasExplicitGuide);
+  }
+
   const cat = String(displayProduct.category || '').toLowerCase();
   const name = String(displayProduct.name || '').toLowerCase();
   const combined = `${cat} ${name}`;
 
   if (displayProduct.hasFlavorVariants) return false;
   if (
-    /h[uú]medo|lata\b|sobre\b|pouch|pat[eé]|snack|premio|hueso|arena|sanitaria|antiparasit|pipeta|collar|juguete|accesorio|suplemento|elixir|aceite/i.test(
+    /h[uú]medo|lata\b|sobre\b|pouch|pat[eé]|snack|premio|hueso|arena|sanitaria|antiparasit|pipeta|collar|juguete|accesorio|suplemento|elixir|aceite|sustrato|viruta|lecho/i.test(
       combined
     )
   ) {
@@ -239,12 +256,7 @@ export function isDryFoodProduct(displayProduct) {
     return true;
   }
 
-  // Si tiene feedingGuide explícito y no fue excluido como húmedo/snack/etc., permitirlo
-  if (
-    displayProduct.feedingGuide &&
-    Array.isArray(displayProduct.feedingGuide.rows) &&
-    displayProduct.feedingGuide.rows.length > 0
-  ) {
+  if (hasExplicitGuide) {
     return true;
   }
 

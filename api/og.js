@@ -5,6 +5,13 @@ import {
   getBreadcrumbSchema,
   getCollectionPageSchema,
 } from '../src/utils/schemaGenerators.js';
+import {
+  getSpeciesByRoute,
+  getSpeciesConfig,
+  getVisiblePublicSpecies,
+  normalizeSpeciesId,
+  productMatchesSpecies,
+} from '../src/config/speciesConfig.js';
 
 const DEFAULT_SITE_URL = 'https://www.patitas-delsur.cl';
 const SUPABASE_URL =
@@ -103,12 +110,13 @@ async function fetchGroupedActiveProducts() {
 }
 
 function renderCatalogBody(products, petParam, baseUrl) {
+  const normalizedPet = normalizeSpeciesId(petParam);
   const filtered =
-    petParam === 'perros' || petParam === 'perro'
-      ? products.filter((p) => p.petType === 'perros')
-      : petParam === 'gatos' || petParam === 'gato'
-        ? products.filter((p) => p.petType === 'gatos')
-        : products;
+    normalizedPet && normalizedPet !== 'ambos'
+      ? products.filter((p) => productMatchesSpecies(p, normalizedPet))
+      : products;
+  const visibleSpecies = getVisiblePublicSpecies(products);
+  const activeSpecies = normalizedPet && normalizedPet !== 'ambos' ? getSpeciesConfig(normalizedPet, null) : null;
 
   const listItems = filtered
     .map((p) => {
@@ -123,14 +131,17 @@ function renderCatalogBody(products, petParam, baseUrl) {
     })
     .join('\n');
 
+  const navLinks = visibleSpecies
+    .map((sp) => `<a href="${escapeHtml(baseUrl)}${sp.route}">${escapeHtml(sp.catalogTitle)}</a>`)
+    .join(' |\n        ');
+
   return `
     <main>
-      <h1>Catálogo Digital de Alimento para Perros y Gatos en Frutillar | Patitas del Sur</h1>
+      <h1>${escapeHtml(activeSpecies ? `${activeSpecies.seo.title} | Patitas del Sur` : 'Catálogo Digital de Alimento para Mascotas en Frutillar | Patitas del Sur')}</h1>
       <p>Stock real en bodega local en Loteo Espacio Frutillar con despacho el mismo día en Frutillar y alrededores (~9 km alrededor de Frutillar Alto: urbano y parcelaciones). Ventanas estándar Lunes a Sábado 10:00–13:00 y 15:30–19:30 hrs ($2.500 CLP, envío gratis desde $25.000 CLP). Domingos exclusivo Pedido Urgente 10:00–20:00 hrs ($3.500 CLP).</p>
       <nav aria-label="Navegación principal">
         <a href="${escapeHtml(baseUrl)}/">Inicio</a> |
-        <a href="${escapeHtml(baseUrl)}/perros">Alimento para Perros</a> |
-        <a href="${escapeHtml(baseUrl)}/gatos">Alimento para Gatos</a> |
+        ${navLinks} |
         <a href="${escapeHtml(baseUrl)}/despacho/frutillar">Despacho en Frutillar</a> |
         <a href="${escapeHtml(baseUrl)}/nosotros">Nosotros</a>
       </nav>
@@ -145,9 +156,9 @@ function renderCatalogBody(products, petParam, baseUrl) {
 }
 
 function renderProductBody(product, baseUrl) {
-  const isDog = product.petType !== 'gatos';
-  const catPath = isDog ? '/perros' : '/gatos';
-  const catName = isDog ? 'Alimento para Perros' : 'Alimento para Gatos';
+  const speciesCfg = getSpeciesConfig(product.petType || product.pet_type);
+  const catPath = speciesCfg?.route || '/perros';
+  const catName = speciesCfg?.catalogTitle || 'Alimento para Mascotas';
   const variants = Array.isArray(product.variants) ? product.variants : [];
   const variantLines = variants
     .map((v) => {
@@ -163,7 +174,7 @@ function renderProductBody(product, baseUrl) {
     <main>
       <nav aria-label="Ruta de navegación">
         <a href="${escapeHtml(baseUrl)}/">Inicio</a> ›
-        <a href="${escapeHtml(baseUrl)}${catPath}">${catName}</a> ›
+        <a href="${escapeHtml(baseUrl)}${catPath}">${escapeHtml(catName)}</a> ›
         <span>${escapeHtml(product.name)}</span>
       </nav>
       <article>
@@ -192,31 +203,17 @@ function resolveStaticRouteMeta(path, query, baseUrl) {
   const petParam = String(query?.pet || '').toLowerCase().trim();
 
   if (path === '/catalogo') {
-    const isDogFilter = petParam === 'perros' || petParam === 'perro';
-    const isCatFilter = petParam === 'gatos' || petParam === 'gato';
+    const normalizedPet = normalizeSpeciesId(petParam);
+    const sp = normalizedPet && normalizedPet !== 'ambos' ? getSpeciesConfig(normalizedPet, null) : null;
     return {
       status: 200,
       noindex: false,
-      title: isDogFilter
-        ? 'Catálogo Perros en Frutillar | Patitas del Sur'
-        : isCatFilter
-          ? 'Catálogo Gatos en Frutillar | Patitas del Sur'
-          : 'Catálogo Digital en Frutillar | Pedido Rápido · Patitas del Sur',
-      description: isDogFilter
-        ? 'Alimento super premium, recetas Grain Free, snacks naturales y antiparasitarios para perros con stock en vivo y despacho el mismo día en Frutillar y alrededores. Envío gratis desde $25.000 CLP.'
-        : isCatFilter
-          ? 'Alimento holístico, fórmulas Grain Free, alimento húmedo y arena sanitaria para gatos con stock en vivo y despacho el mismo día en Frutillar y alrededores. Envío gratis desde $25.000 CLP.'
-          : 'Revisa el stock en vivo para perros y gatos y haz tu pedido directo con despacho a domicilio el mismo día en Frutillar y alrededores (~9 km desde Frutillar Alto). Envío gratis desde $25.000 CLP.',
-      image: isDogFilter
-        ? `${baseUrl}/images/og-perros-kira.jpg`
-        : isCatFilter
-          ? `${baseUrl}/images/og-gatos-jack.jpg`
-          : `${baseUrl}/images/og-patitas-frutillar.jpg`,
-      imageAlt: isDogFilter
-        ? 'Patitas del Sur — Catálogo para Perros con Kira en Frutillar'
-        : isCatFilter
-          ? 'Patitas del Sur — Catálogo para Gatos con Jack en Frutillar'
-          : 'Patitas del Sur — Catálogo Digital con Despacho en Frutillar',
+      title: sp?.seo?.catalogTitle || 'Catálogo Digital en Frutillar | Pedido Rápido · Patitas del Sur',
+      description:
+        sp?.seo?.catalogDescription ||
+        'Revisa el stock en vivo y haz tu pedido directo con despacho a domicilio el mismo día en Frutillar y alrededores (~9 km desde Frutillar Alto). Envío gratis desde $25.000 CLP.',
+      image: sp ? `${baseUrl}${sp.ogImage}` : `${baseUrl}/images/og-patitas-frutillar.jpg`,
+      imageAlt: sp?.ogImageAlt || 'Patitas del Sur — Catálogo Digital con Despacho en Frutillar',
       canonicalUrl: `${baseUrl}/catalogo`,
       ogType: 'website',
     };
@@ -263,29 +260,35 @@ function resolveStaticRouteMeta(path, query, baseUrl) {
     };
   }
 
-  // Fallback para rutas conocidas si llegan a invocarse directamente
-  if (path === '/' || path === '/perros' || path === '/gatos' || path === '/despacho/frutillar' || path === '/nosotros') {
-    const isDogs = path === '/perros';
-    const isCats = path === '/gatos';
+  // Rutas por especie (/perros, /gatos, /conejos, /peces, /aves-de-corral)
+  const speciesRoute = getSpeciesByRoute(path);
+  if (speciesRoute) {
     return {
       status: 200,
       noindex: false,
-      title: isDogs
-        ? 'Alimento y Snacks Naturales para Perros en Frutillar | Patitas del Sur'
-        : isCats
-          ? 'Alimento, Arena y Snacks para Gatos en Frutillar | Patitas del Sur'
-          : path === '/despacho/frutillar'
-            ? 'Alimento para Perros y Gatos con Despacho a Domicilio en Frutillar | Patitas del Sur'
-            : path === '/nosotros'
-              ? 'Nuestra Historia · Patitas del Sur en Frutillar'
-              : 'Patitas del Sur | Alimento para Perros y Gatos en Frutillar',
+      title: `${speciesRoute.seo.title} | Patitas del Sur`,
+      description: speciesRoute.seo.description,
+      image: `${baseUrl}${speciesRoute.ogImage}`,
+      imageAlt: speciesRoute.ogImageAlt,
+      canonicalUrl: `${baseUrl}${speciesRoute.route}`,
+      ogType: 'website',
+    };
+  }
+
+  // Fallback para rutas conocidas si llegan a invocarse directamente
+  if (path === '/' || path === '/despacho/frutillar' || path === '/nosotros') {
+    return {
+      status: 200,
+      noindex: false,
+      title:
+        path === '/despacho/frutillar'
+          ? 'Alimento para Mascotas con Despacho a Domicilio en Frutillar | Patitas del Sur'
+          : path === '/nosotros'
+            ? 'Nuestra Historia · Patitas del Sur en Frutillar'
+            : 'Patitas del Sur | Alimento para Perros, Gatos y Mascotas en Frutillar',
       description:
-        'Alimento super premium, Grain Free y snacks naturales para perros y gatos con despacho a domicilio propio en Frutillar y alrededores (~9 km desde Frutillar Alto). Envío gratis desde $25.000 CLP y Pedido Urgente los domingos.',
-      image: isDogs
-        ? `${baseUrl}/images/og-perros-kira.jpg`
-        : isCats
-          ? `${baseUrl}/images/og-gatos-jack.jpg`
-          : `${baseUrl}/images/og-patitas-frutillar.jpg`,
+        'Alimento super premium, Grain Free y snacks naturales con despacho a domicilio propio en Frutillar y alrededores (~9 km desde Frutillar Alto). Envío gratis desde $25.000 CLP y Pedido Urgente los domingos.',
+      image: `${baseUrl}/images/og-patitas-frutillar.jpg`,
       imageAlt: 'Patitas del Sur — Alimento y Snacks para Mascotas en Frutillar',
       canonicalUrl: path === '/' ? `${baseUrl}/` : `${baseUrl}${path}`,
       ogType: 'website',
@@ -308,7 +311,7 @@ function resolveStaticRouteMeta(path, query, baseUrl) {
 /**
  * Serverless Endpoint de SSR ligero / Open Graph / Bot & AI Crawler Renderer.
  * Sirve HTML semántico completo, JSON-LD y códigos HTTP reales (200/404) para rutas dinámicas
- * (/producto/:id, /catalogo, /tarjeta/:slug y 404s) a bots sociales, Bing y motores de IA.
+ * (/producto/:id, /catalogo, /<especie>, /tarjeta/:slug y 404s) a bots sociales, Bing y motores de IA.
  */
 export default async function handler(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -323,6 +326,8 @@ export default async function handler(req, res) {
   let meta = resolveStaticRouteMeta(path, req.query || {}, baseUrl);
   let jsonLdList = [];
   let bodyHtml = '';
+
+  const matchedSpeciesRoute = getSpeciesByRoute(path);
 
   if (path === '/catalogo') {
     const products = await fetchGroupedActiveProducts();
@@ -339,6 +344,39 @@ export default async function handler(req, res) {
         { name: 'Catálogo Digital', url: '/catalogo' },
       ]),
     ];
+  } else if (matchedSpeciesRoute) {
+    const products = await fetchGroupedActiveProducts();
+    const visibleSpecies = getVisiblePublicSpecies(products);
+    const isPubliclyVisible = visibleSpecies.some((sp) => sp.id === matchedSpeciesRoute.id);
+
+    if (!isPubliclyVisible) {
+      meta = {
+        status: 404,
+        noindex: true,
+        title: `${matchedSpeciesRoute.label} · Próximamente | Patitas del Sur`,
+        description: 'Estamos preparando stock para esta categoría en Patitas del Sur.',
+        image: `${baseUrl}/images/og-patitas-frutillar.jpg`,
+        imageAlt: 'Patitas del Sur Frutillar',
+        canonicalUrl: `${baseUrl}/catalogo`,
+        ogType: 'website',
+      };
+      bodyHtml = `<main><h1>Próximamente stock para ${escapeHtml(matchedSpeciesRoute.label)}</h1><p>Explora nuestros catálogos activos en <a href="${escapeHtml(baseUrl)}/catalogo">Patitas del Sur</a>.</p></main>`;
+    } else {
+      const speciesProducts = products.filter((p) => productMatchesSpecies(p, matchedSpeciesRoute.id));
+      bodyHtml = renderCatalogBody(products, matchedSpeciesRoute.id, baseUrl);
+      jsonLdList = [
+        getCollectionPageSchema({
+          name: matchedSpeciesRoute.seo.title,
+          description: matchedSpeciesRoute.seo.description,
+          url: matchedSpeciesRoute.route,
+          itemCount: speciesProducts.length,
+        }),
+        getBreadcrumbSchema([
+          { name: 'Inicio', url: '/' },
+          { name: matchedSpeciesRoute.seo.breadcrumbName, url: matchedSpeciesRoute.route },
+        ]),
+      ];
+    }
   } else if (path.startsWith('/producto/')) {
     const productId = decodeURIComponent(path.slice('/producto/'.length)).trim();
     const products = await fetchGroupedActiveProducts();
@@ -352,10 +390,8 @@ export default async function handler(req, res) {
       null;
 
     if (product) {
-      const isDog = product.petType !== 'gatos';
-      const fallbackImage = isDog
-        ? `${baseUrl}/images/og-perros-kira.jpg`
-        : `${baseUrl}/images/og-gatos-jack.jpg`;
+      const speciesCfg = getSpeciesConfig(product.petType || product.pet_type);
+      const fallbackImage = `${baseUrl}${speciesCfg?.ogImage || '/images/og-patitas-frutillar.jpg'}`;
 
       let productImage = fallbackImage;
       if (isWhatsAppFriendlyImage(product.image)) {
@@ -383,7 +419,7 @@ export default async function handler(req, res) {
       const productSchema = getProductSchema(product);
       const breadcrumbSchema = getBreadcrumbSchema([
         { name: 'Inicio', url: '/' },
-        { name: isDog ? 'Perros' : 'Gatos', url: isDog ? '/perros' : '/gatos' },
+        { name: speciesCfg?.label || 'Perros', url: speciesCfg?.route || '/perros' },
         { name: product.name, url: canonicalProductPath },
       ]);
       jsonLdList = [productSchema, breadcrumbSchema].filter(Boolean);

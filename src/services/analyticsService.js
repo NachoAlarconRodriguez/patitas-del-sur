@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase.js';
+import { getSpeciesByRoute, normalizeSpeciesId } from '../config/speciesConfig.js';
 
 const TRACK_ENDPOINT = '/api/track';
 const VISITOR_ID_KEY = 'patitas_vid_v1';
@@ -101,15 +102,14 @@ export function resolveSurfaceFromPath(pathname = '/') {
 }
 
 export function resolvePetTypeFromLocation(pathname = '/', search = '') {
-  const path = String(pathname || '/').toLowerCase();
-  if (path === '/perros' || path.startsWith('/perros/')) return 'perros';
-  if (path === '/gatos' || path.startsWith('/gatos/')) return 'gatos';
+  const byRoute = getSpeciesByRoute(pathname);
+  if (byRoute) return byRoute.id;
 
   try {
     const params = new URLSearchParams(search || '');
-    const pet = (params.get('pet') || params.get('especie') || '').toLowerCase().trim();
-    if (pet === 'perros' || pet === 'perro') return 'perros';
-    if (pet === 'gatos' || pet === 'gato') return 'gatos';
+    const pet = params.get('pet') || params.get('especie') || '';
+    const normalized = normalizePetType(pet);
+    if (normalized) return normalized;
   } catch {
     // ignore
   }
@@ -117,10 +117,9 @@ export function resolvePetTypeFromLocation(pathname = '/', search = '') {
 }
 
 export function normalizePetType(val) {
-  const s = String(val || '').toLowerCase().trim();
-  if (s === 'perros' || s === 'perro' || s === 'dog' || s === 'dogs') return 'perros';
-  if (s === 'gatos' || s === 'gato' || s === 'cat' || s === 'cats') return 'gatos';
-  return null;
+  const id = normalizeSpeciesId(val);
+  if (!id || id === 'ambos') return null;
+  return id;
 }
 
 export function resolveChannelAndUtms({ pathname = '/', search = '', referrer = '', userAgent = '' } = {}) {
@@ -707,16 +706,22 @@ export function trackWhatsAppClick(source = 'floating_button', petType = null) {
 
 function getDominantPetTypeFromItems(items = []) {
   if (!Array.isArray(items) || items.length === 0) return null;
-  let dogs = 0;
-  let cats = 0;
+  const counts = {};
   items.forEach((item) => {
     const pt = normalizePetType(item?.petType || item?.pet_type);
+    if (!pt) return;
     const qty = Number(item?.quantity) || 1;
-    if (pt === 'perros') dogs += qty;
-    else if (pt === 'gatos') cats += qty;
+    counts[pt] = (counts[pt] || 0) + qty;
   });
-  if (dogs === 0 && cats === 0) return null;
-  return dogs >= cats ? 'perros' : 'gatos';
+  let dominant = null;
+  let maxQty = 0;
+  for (const [sp, qty] of Object.entries(counts)) {
+    if (qty > maxQty) {
+      maxQty = qty;
+      dominant = sp;
+    }
+  }
+  return dominant;
 }
 
 export function trackBeginCheckout(cartItems = [], totalValue = 0) {

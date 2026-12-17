@@ -8,6 +8,7 @@ import {
 } from '../utils/productVariants';
 import { isNonFoodProduct } from '../utils/productNutrition';
 import { formatCLP } from '../utils/formatters';
+import { getSpeciesConfig } from '../config/speciesConfig';
 
 export default function ProductCard({ product, onSelectProduct: _onSelectProduct, onAddToCart }) {
   const navigate = useNavigate();
@@ -99,7 +100,8 @@ export default function ProductCard({ product, onSelectProduct: _onSelectProduct
 
   const isAddToCartDisabled = isSelectionEmpty || isAllSelectedOutOfStock;
 
-  const isDog = product.petType === 'perros';
+  const speciesCfg = getSpeciesConfig(product.petType || product.pet_type);
+  const speciesLabelLower = (speciesCfg?.label || 'mascotas').toLowerCase();
   const isNonFood = isNonFoodProduct(product);
   const isGrainFree =
     !isNonFood &&
@@ -215,7 +217,7 @@ export default function ProductCard({ product, onSelectProduct: _onSelectProduct
         {/* Main Full-Bleed Product Image */}
         <img
           src={resolvedImg}
-          alt={`${product.name} - ${isNonFood ? product.category || 'Cuidado' : 'Alimento'} para ${isDog ? 'perros' : 'gatos'} en Frutillar, Patitas del Sur`}
+          alt={`${product.name} - ${isNonFood ? product.category || 'Cuidado' : 'Alimento'} para ${speciesLabelLower} en Frutillar, Patitas del Sur`}
           loading="lazy"
           decoding="async"
           className={`relative z-[1] w-full h-full object-cover group-hover:scale-108 transition-transform duration-700 ease-out ${

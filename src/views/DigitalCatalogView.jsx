@@ -31,7 +31,13 @@ import {
   evaluateSmartDeliverySchedule,
 } from '../services/dispatchService';
 import { formatCLP } from '../utils/formatters';
-import { CHRISTMAS_ASSETS, isChristmasThemeActive } from '../config/seasonalTheme';
+import {
+  getSpeciesConfig,
+  getVisiblePublicSpecies,
+  normalizeSpeciesId,
+  productMatchesSpecies,
+} from '../config/speciesConfig';
+import { isChristmasThemeActive } from '../config/seasonalTheme';
 import {
   ChristmasTopGarland,
   LogoSantaHatOverlay,
@@ -102,10 +108,10 @@ export default function DigitalCatalogView({
   const filtersSectionRef = useRef(null);
   const searchInputRef = useRef(null);
 
-  // Filtros sincronizados con URL (?pet=perros|gatos, ?cat=..., ?marca=..., ?q=...)
+  // Filtros sincronizados con URL (?pet=perros|gatos|conejos|..., ?cat=..., ?marca=..., ?q=...)
   const [petFilter, setPetFilter] = useState(() => {
-    const p = (searchParams.get('pet') || '').toLowerCase();
-    return p === 'perros' || p === 'gatos' ? p : '';
+    const normalized = normalizeSpeciesId(searchParams.get('pet'));
+    return normalized && normalized !== 'ambos' ? normalized : '';
   });
   const [categoryFilter, setCategoryFilter] = useState(() => searchParams.get('cat') || 'Todas');
   const [brandFilter, setBrandFilter] = useState(() => searchParams.get('marca') || 'Todas');
@@ -113,8 +119,8 @@ export default function DigitalCatalogView({
 
   // Sincronizar si cambian los query params externamente
   useEffect(() => {
-    const p = (searchParams.get('pet') || '').toLowerCase();
-    setPetFilter(p === 'perros' || p === 'gatos' ? p : '');
+    const normalized = normalizeSpeciesId(searchParams.get('pet'));
+    setPetFilter(normalized && normalized !== 'ambos' ? normalized : '');
     const cat = searchParams.get('cat');
     if (cat) setCategoryFilter(cat);
     const marca = searchParams.get('marca');
@@ -277,12 +283,22 @@ export default function DigitalCatalogView({
     }, 320);
   };
 
+  // Especies visibles dinámicamente según stock activo (Perros y Gatos siempre; Conejos/Peces/Aves al tener stock)
+  const visibleSpeciesTabs = useMemo(
+    () => getVisiblePublicSpecies(visibleGroupedProducts),
+    [visibleGroupedProducts]
+  );
+  const activeSpeciesConfig = useMemo(
+    () => (petFilter ? getSpeciesConfig(petFilter, null) : null),
+    [petFilter]
+  );
+
   // Productos filtrados por tipo de mascota (para derivar categorías y marcas reales)
   const petScopedProducts = useMemo(() => {
     if (!petFilter) {
       return searchQuery.trim() ? visibleGroupedProducts : [];
     }
-    return visibleGroupedProducts.filter((p) => p.petType === petFilter);
+    return visibleGroupedProducts.filter((p) => productMatchesSpecies(p, petFilter));
   }, [visibleGroupedProducts, petFilter, searchQuery]);
 
   // Categorías dinámicas disponibles
@@ -404,7 +420,7 @@ export default function DigitalCatalogView({
     setCategoryFilter('Todas');
     setBrandFilter('Todas');
     syncUrlParams({ pet: nextPet, cat: '', marca: '' });
-    if (nextPet === 'perros' || nextPet === 'gatos') {
+    if (nextPet) {
       trackSelectSpecies(nextPet, 'catalogo');
     }
   };
@@ -491,27 +507,22 @@ export default function DigitalCatalogView({
     <div className="min-h-[100dvh] bg-[#FAF8F4] text-[#1D1D1F] flex flex-col">
       <SEOHead
         title={
-          petFilter === 'perros'
-            ? 'Catálogo Perros en Frutillar | Pedido Rápido'
-            : petFilter === 'gatos'
-              ? 'Catálogo Gatos en Frutillar | Pedido Rápido'
-              : 'Catálogo Digital en Frutillar | Pedido Rápido con Stock en Vivo'
+          activeSpeciesConfig
+            ? `Catálogo ${activeSpeciesConfig.label} en Frutillar | Pedido Rápido`
+            : 'Catálogo Digital en Frutillar | Pedido Rápido con Stock en Vivo'
         }
-        description="Compra alimento super premium, snacks naturales, arenas y antiparasitarios para perros y gatos con stock en vivo y despacho a domicilio el mismo día en todo Frutillar (urbano y parcelaciones). Envío gratis desde $25.000 CLP y Pedido Urgente los domingos."
+        description={
+          activeSpeciesConfig?.seo?.catalogDescription ||
+          'Compra alimento super premium, snacks naturales, arenas y nutrición para tus mascotas con stock en vivo y despacho a domicilio el mismo día en todo Frutillar (urbano y parcelaciones). Envío gratis desde $25.000 CLP y Pedido Urgente los domingos.'
+        }
         canonical="/catalogo"
-        ogImage={
-          petFilter === 'perros'
-            ? '/images/og-perros-kira.jpg'
-            : petFilter === 'gatos'
-              ? '/images/og-gatos-jack.jpg'
-              : '/images/og-patitas-frutillar.jpg'
-        }
-        keywords="catálogo alimento mascotas frutillar, comprar comida perros frutillar, comprar comida gatos frutillar, despacho mascotas frutillar, pedido urgente domingo frutillar"
+        ogImage={activeSpeciesConfig?.ogImage || '/images/og-patitas-frutillar.jpg'}
+        keywords="catálogo alimento mascotas frutillar, comprar comida perros frutillar, comprar comida gatos frutillar, alimento conejos frutillar, despacho mascotas frutillar, pedido urgente domingo frutillar"
         jsonLd={[
           getCollectionPageSchema({
             name: 'Catálogo Digital de Alimento para Mascotas en Frutillar',
             description:
-              'Catálogo completo con stock en tiempo real para perros y gatos con despacho a domicilio en Frutillar.',
+              'Catálogo completo con stock en tiempo real con despacho a domicilio en Frutillar.',
             url: '/catalogo',
             itemCount: visibleGroupedProducts.length,
           }),
@@ -656,24 +667,10 @@ export default function DigitalCatalogView({
 
           {/* Bienvenida: bloques cuadrados grandes solo antes de elegir mascota */}
           {needsPetSelection && (
-            <div className="flex items-center justify-center gap-3 pt-1.5 pb-1" role="group" aria-label="Seleccionar mascota">
-              {[
-                {
-                  id: 'perros',
-                  label: 'Perros',
-                  emoji: '🐶',
-                  christmasAvatar: CHRISTMAS_ASSETS.kiraAvatar,
-                  christmasAlt: 'Kira con gorro de Navidad',
-                },
-                {
-                  id: 'gatos',
-                  label: 'Gatos',
-                  emoji: '🐱',
-                  christmasAvatar: CHRISTMAS_ASSETS.jackAvatar,
-                  christmasAlt: 'Jack con gorro de Navidad',
-                },
-              ].map((tab) => {
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-1.5 pb-1" role="group" aria-label="Seleccionar mascota">
+              {visibleSpeciesTabs.map((tab) => {
                 const isActive = petFilter === tab.id;
+                const hasChristmasAvatar = isChristmas && Boolean(tab.christmasAvatar);
                 return (
                   <button
                     key={tab.id}
@@ -683,12 +680,12 @@ export default function DigitalCatalogView({
                     className={`rounded-2xl border-2 shadow-sm flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95 group ${
                       isChristmas
                         ? isActive
-                          ? 'w-[108px] h-[108px] sm:w-[116px] sm:h-[114px] bg-[#14532D] text-[#FDE68A] border-[#14532D] shadow-md'
-                          : 'w-[108px] h-[108px] sm:w-[116px] sm:h-[114px] bg-white text-[#14532D] border-[#14532D]/25 hover:bg-[#14532D] hover:text-[#FDE68A] hover:border-[#14532D]'
+                          ? 'w-[104px] h-[104px] sm:w-[114px] sm:h-[112px] bg-[#14532D] text-[#FDE68A] border-[#14532D] shadow-md'
+                          : 'w-[104px] h-[104px] sm:w-[114px] sm:h-[112px] bg-white text-[#14532D] border-[#14532D]/25 hover:bg-[#14532D] hover:text-[#FDE68A] hover:border-[#14532D]'
                         : 'w-[92px] h-[92px] sm:w-[96px] sm:h-[96px] bg-white text-[#1D1D1F] border-[#F5BA13]/75 hover:border-[#F5BA13] hover:bg-[#FEF3C7]/45'
                     }`}
                   >
-                    {isChristmas ? (
+                    {hasChristmasAvatar ? (
                       <img
                         src={tab.christmasAvatar}
                         alt={tab.christmasAlt}
@@ -707,8 +704,8 @@ export default function DigitalCatalogView({
                         {tab.emoji}
                       </span>
                     )}
-                    <span className="text-[13px] font-black tracking-tight leading-none">
-                      {tab.label}
+                    <span className="text-[12px] sm:text-[13px] font-black tracking-tight leading-none text-center px-1">
+                      {tab.shortLabel || tab.label}
                     </span>
                   </button>
                 );
@@ -730,36 +727,22 @@ export default function DigitalCatalogView({
         >
           <div className="max-w-4xl mx-auto px-3.5 sm:px-5 py-2 flex items-center justify-between gap-2">
             <div
-              className={`flex-1 sm:flex-none sm:w-64 grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-white border shadow-2xs ${
+              className={`flex-1 sm:flex-none flex items-center gap-1 p-0.5 rounded-xl bg-white border shadow-2xs overflow-x-auto no-scrollbar ${
                 isChristmas ? 'border-[#14532D]/20' : 'border-[#1D1D1F]/12'
               }`}
               role="group"
               aria-label="Seleccionar mascota"
             >
-              {[
-                {
-                  id: 'perros',
-                  label: 'Perros',
-                  emoji: '🐶',
-                  christmasAvatar: CHRISTMAS_ASSETS.kiraAvatar,
-                  christmasAlt: 'Kira con gorro de Navidad',
-                },
-                {
-                  id: 'gatos',
-                  label: 'Gatos',
-                  emoji: '🐱',
-                  christmasAvatar: CHRISTMAS_ASSETS.jackAvatar,
-                  christmasAlt: 'Jack con gorro de Navidad',
-                },
-              ].map((tab) => {
+              {visibleSpeciesTabs.map((tab) => {
                 const isActive = petFilter === tab.id;
+                const hasChristmasAvatar = isChristmas && Boolean(tab.christmasAvatar);
                 return (
                   <button
                     key={tab.id}
                     type="button"
                     aria-pressed={isActive}
                     onClick={() => handlePetChange(tab.id)}
-                    className={`h-9 px-2.5 rounded-lg flex items-center justify-center gap-1.5 text-[13px] font-black transition-all cursor-pointer active:scale-95 ${
+                    className={`h-9 px-2.5 sm:px-3 rounded-lg flex items-center justify-center gap-1.5 text-[12px] sm:text-[13px] font-black transition-all cursor-pointer active:scale-95 whitespace-nowrap shrink-0 flex-1 sm:flex-initial ${
                       isActive
                         ? isChristmas
                           ? 'bg-[#14532D] text-[#FDE68A] shadow-xs'
@@ -769,7 +752,7 @@ export default function DigitalCatalogView({
                           : 'text-[#1D1D1F]/70 hover:text-[#1D1D1F] hover:bg-[#FAF8F4]'
                     }`}
                   >
-                    {isChristmas ? (
+                    {hasChristmasAvatar ? (
                       <img
                         src={tab.christmasAvatar}
                         alt={tab.christmasAlt}
@@ -788,7 +771,7 @@ export default function DigitalCatalogView({
                         {tab.emoji}
                       </span>
                     )}
-                    <span>{tab.label}</span>
+                    <span>{tab.shortLabel || tab.label}</span>
                   </button>
                 );
               })}
@@ -864,11 +847,8 @@ export default function DigitalCatalogView({
                 value={searchQuery}
                 onChange={(e) => handleSearchChange(e.target.value)}
                 placeholder={
-                  petFilter === 'perros'
-                    ? 'Buscar marca, alimento o snack...'
-                    : petFilter === 'gatos'
-                      ? 'Buscar alimento, arena o snack...'
-                      : 'Buscar marca, alimento o snack...'
+                  activeSpeciesConfig?.hero?.searchPlaceholder ||
+                  'Buscar marca, alimento o snack...'
                 }
                 className={`w-full pl-10 pr-9 py-2.5 rounded-2xl bg-white border text-[16px] sm:text-sm font-medium text-[#1D1D1F] placeholder:text-slate-400 outline-none shadow-2xs transition-all ${
                   isChristmas
@@ -1102,11 +1082,9 @@ export default function DigitalCatalogView({
                         : 'bg-[#1D1D1F] text-[#F5BA13]'
                     }`}
                   >
-                    {petFilter === 'perros'
-                      ? 'Ver todo para Perros'
-                      : petFilter === 'gatos'
-                        ? 'Ver todo para Gatos'
-                        : 'Limpiar filtros'}
+                    {activeSpeciesConfig
+                      ? `Ver todo para ${activeSpeciesConfig.label}`
+                      : 'Limpiar filtros'}
                   </button>
                   <a
                     href={whatsappHelpUrl}

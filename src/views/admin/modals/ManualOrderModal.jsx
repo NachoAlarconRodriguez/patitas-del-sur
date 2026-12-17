@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { SPECIES_LIST, normalizeSpeciesId } from '../../../config/speciesConfig';
 import {
   X,
   Check,
@@ -183,21 +184,18 @@ export default function ManualOrderModal({
 
   const matchesOrderPetType = (p, filter) => {
     if (!filter || filter === 'todos') return true;
-    const raw = String(
-      p.petType ||
-        p.pet_type ||
-        (p.category?.toLowerCase().includes('gato') ||
-        p.name?.toLowerCase().includes('gato') ||
-        p.name?.toLowerCase().includes('cat')
-          ? 'gatos'
-          : 'perros')
-    )
-      .toLowerCase()
-      .trim();
-    if (raw === 'ambos' || raw === 'todos') return true;
-    if (filter === 'perros') return raw.includes('perro') || raw === 'dog' || raw === 'dogs';
-    if (filter === 'gatos') return raw.includes('gato') || raw === 'cat' || raw === 'cats';
-    return true;
+    const normalizedFilter = normalizeSpeciesId(filter);
+    if (!normalizedFilter || normalizedFilter === 'ambos') return true;
+    const normalizedProd = normalizeSpeciesId(p.petType || p.pet_type);
+    if (normalizedProd === 'ambos') return true;
+    if (normalizedProd) return normalizedProd === normalizedFilter;
+    const fallback =
+      p.category?.toLowerCase().includes('gato') ||
+      p.name?.toLowerCase().includes('gato') ||
+      p.name?.toLowerCase().includes('cat')
+        ? 'gatos'
+        : 'perros';
+    return fallback === normalizedFilter;
   };
 
   // Directorio unificado de clientes: CRM + Historial de Pedidos
@@ -841,31 +839,27 @@ export default function ManualOrderModal({
                     <div className="space-y-1.5">
                       <span className="flex items-center gap-2 text-sm font-extrabold text-[#111827]">
                         <Heart className="w-4 h-4 text-rose-500" />
-                        <span>Tipo de mascota</span>
+                        <span>Tipo de mascota / especie</span>
                       </span>
-                      <div className="grid grid-cols-2 gap-2">
-                        {[
-                          { value: '🐶 Perro', label: '🐶 Perro', filter: 'perros' },
-                          { value: '🐱 Gato', label: '🐱 Gato', filter: 'gatos' },
-                        ].map((opt) => {
-                          const isSel = (customer.petType || '🐶 Perro')
-                            .toLowerCase()
-                            .includes(opt.filter.slice(0, 4));
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {SPECIES_LIST.map((sp) => {
+                          const optVal = `${sp.emoji} ${sp.singularLabel}`;
+                          const isSel = normalizeSpeciesId(customer.petType || 'perros') === sp.id;
                           return (
                             <button
-                              key={opt.value}
+                              key={sp.id}
                               type="button"
                               onClick={() => {
-                                setCustomer((prev) => ({ ...prev, petType: opt.value }));
-                                setOrderPetTypeFilter(opt.filter);
+                                setCustomer((prev) => ({ ...prev, petType: optVal }));
+                                setOrderPetTypeFilter(sp.id);
                               }}
-                              className={`min-h-[48px] rounded-2xl border-2 text-base font-black transition-all cursor-pointer ${
+                              className={`min-h-[44px] px-2 rounded-2xl border-2 text-sm font-black transition-all cursor-pointer ${
                                 isSel
                                   ? 'bg-[#1D1D1F] text-[#F5BA13] border-[#1D1D1F]'
                                   : 'bg-[#FAF8F4] text-slate-700 border-slate-200'
                               }`}
                             >
-                              {opt.label}
+                              {sp.emoji} {sp.shortLabel || sp.singularLabel}
                             </button>
                           );
                         })}
@@ -910,10 +904,9 @@ export default function ManualOrderModal({
           {step === 2 && (
             <div className="space-y-4">
               {/* Switch Especie Grande */}
-              <div className="grid grid-cols-3 gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-2xs">
+              <div className="flex flex-wrap gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-2xs">
                 {[
-                  { id: 'perros', label: '🐶 Perros' },
-                  { id: 'gatos', label: '🐱 Gatos' },
+                  ...SPECIES_LIST.map((sp) => ({ id: sp.id, label: `${sp.emoji} ${sp.shortLabel || sp.label}` })),
                   { id: 'todos', label: '🐾 Todos' },
                 ].map((opt) => {
                   const isActive = effectivePetFilter === opt.id;
@@ -925,7 +918,7 @@ export default function ManualOrderModal({
                         setOrderPetTypeFilter(opt.id);
                         setOrderBrandFilter('todas');
                       }}
-                      className={`min-h-[46px] rounded-xl text-[15px] font-black transition-all cursor-pointer active:scale-95 ${
+                      className={`min-h-[42px] px-3 flex-1 min-w-[92px] rounded-xl text-[13px] font-black transition-all cursor-pointer active:scale-95 whitespace-nowrap ${
                         isActive
                           ? 'bg-[#1D1D1F] text-[#F5BA13] shadow-xs'
                           : 'text-slate-600 hover:bg-[#FAF8F4]'

@@ -17,6 +17,7 @@ const LegalView = lazy(() => import('./views/LegalView'));
 const DigitalCatalogView = lazy(() => import('./views/DigitalCatalogView'));
 const FrutillarLandingView = lazy(() => import('./views/FrutillarLandingView'));
 const DigitalCardView = lazy(() => import('./views/DigitalCardView'));
+const SpeciesCatalogView = lazy(() => import('./views/SpeciesCatalogView'));
 
 // Components
 import Navbar from './components/Navbar';
@@ -639,6 +640,36 @@ export default function App() {
                 path="/gatos"
                 element={
                   <GatosView
+                    onSelectProduct={handleSelectProduct}
+                    onAddToCart={handleAddToCart}
+                  />
+                }
+              />
+              <Route
+                path="/conejos"
+                element={
+                  <SpeciesCatalogView
+                    speciesId="conejos"
+                    onSelectProduct={handleSelectProduct}
+                    onAddToCart={handleAddToCart}
+                  />
+                }
+              />
+              <Route
+                path="/peces"
+                element={
+                  <SpeciesCatalogView
+                    speciesId="peces"
+                    onSelectProduct={handleSelectProduct}
+                    onAddToCart={handleAddToCart}
+                  />
+                }
+              />
+              <Route
+                path="/aves-de-corral"
+                element={
+                  <SpeciesCatalogView
+                    speciesId="aves-de-corral"
                     onSelectProduct={handleSelectProduct}
                     onAddToCart={handleAddToCart}
                   />

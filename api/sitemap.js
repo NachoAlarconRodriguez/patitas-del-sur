@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { groupProductsForStore } from '../src/utils/productVariants.js';
+import { getVisiblePublicSpecies } from '../src/config/speciesConfig.js';
 
 const SITE_URL = (
   process.env.SITE_URL ||
@@ -50,18 +51,23 @@ const toDateOnly = (iso) => {
 export async function getCanonicalSiteEntries() {
   const today = toDateOnly();
 
-  const staticRoutes = [
+  const baseStaticRoutes = [
     { path: '/', changefreq: 'daily', priority: '1.0', lastmod: today },
     { path: '/catalogo', changefreq: 'daily', priority: '0.95', lastmod: today },
     { path: '/despacho/frutillar', changefreq: 'weekly', priority: '0.95', lastmod: today },
-    { path: '/perros', changefreq: 'daily', priority: '0.9', lastmod: today },
-    { path: '/gatos', changefreq: 'daily', priority: '0.9', lastmod: today },
     { path: '/nosotros', changefreq: 'monthly', priority: '0.7', lastmod: today },
     { path: '/politicas-de-despacho', changefreq: 'monthly', priority: '0.6', lastmod: today },
     { path: '/cambios-y-devoluciones', changefreq: 'monthly', priority: '0.6', lastmod: today },
     { path: '/terminos-y-condiciones', changefreq: 'monthly', priority: '0.5', lastmod: today },
     { path: '/politicas-de-privacidad', changefreq: 'monthly', priority: '0.5', lastmod: today },
   ];
+
+  let speciesRoutes = getVisiblePublicSpecies([]).map((sp) => ({
+    path: sp.route,
+    changefreq: 'daily',
+    priority: '0.9',
+    lastmod: today,
+  }));
 
   let productRoutes = [];
   try {
@@ -72,6 +78,12 @@ export async function getCanonicalSiteEntries() {
 
     if (!error && Array.isArray(data)) {
       const activeRaw = data.filter((p) => p?.id && p.is_active !== false && !p.is_paused);
+      speciesRoutes = getVisiblePublicSpecies(activeRaw).map((sp) => ({
+        path: sp.route,
+        changefreq: 'daily',
+        priority: '0.9',
+        lastmod: today,
+      }));
       const grouped = groupProductsForStore(activeRaw);
 
       const seenIds = new Set();
@@ -94,7 +106,7 @@ export async function getCanonicalSiteEntries() {
     console.warn('Error fetching products for dynamic sitemap:', err);
   }
 
-  return [...staticRoutes, ...productRoutes];
+  return [...baseStaticRoutes, ...speciesRoutes, ...productRoutes];
 }
 
 /**

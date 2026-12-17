@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { normalizeSpeciesId } from '../src/config/speciesConfig.js';
 
 const SUPABASE_URL =
   process.env.VITE_SUPABASE_URL ||
@@ -195,8 +196,9 @@ export function sanitizeEventPayload(body = {}, headers = {}) {
   const channelRaw = cleanString(body.channel, 32)?.toLowerCase() || 'directo';
   const channel = ALLOWED_CHANNELS.has(channelRaw) ? channelRaw : 'directo';
 
-  const petTypeRaw = cleanString(body.pet_type, 16)?.toLowerCase() || null;
-  const petType = petTypeRaw === 'perros' || petTypeRaw === 'gatos' ? petTypeRaw : null;
+  const petTypeRaw = cleanString(body.pet_type, 32)?.toLowerCase() || null;
+  const normalizedPet = normalizeSpeciesId(petTypeRaw);
+  const petType = normalizedPet && normalizedPet !== 'ambos' ? normalizedPet : null;
 
   const viewportWidth = Number.isFinite(Number(body.viewport_width))
     ? Math.max(0, Math.min(10000, Math.round(Number(body.viewport_width))))

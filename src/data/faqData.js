@@ -119,6 +119,86 @@ export const GATOS_FAQS = [
   },
 ];
 
+export const CONEJOS_FAQS = [
+  {
+    id: 'conejos-donde-comprar-frutillar',
+    category: 'conejos',
+    question: '¿Dónde comprar alimento para conejos con despacho a domicilio en Frutillar?',
+    shortAnswer:
+      'En Patitas del Sur encuentras alimento balanceado y nutrición seleccionada para conejos con stock real en bodega y despacho el mismo día en Frutillar.',
+    details:
+      'Despachamos en Frutillar Bajo, Frutillar Alto, Loteo Espacio Frutillar, Punta Larga, Reserva Frutillar, Lagunita Frutillar, Parcelas Frutillar y Colonia La Radio de lunes a sábado (gratis desde $25.000 CLP), además de Pedido Urgente los domingos de 10:00 a 20:00 hrs ($3.500 CLP).',
+  },
+  {
+    id: 'conejos-dieta-base-fibra',
+    category: 'conejos',
+    question: '¿Cómo debe ser la alimentación diaria de un conejo?',
+    shortAnswer:
+      'Los conejos son herbívoros estrictos y necesitan una dieta muy rica en fibra (heno fresco a libre disposición como base, complementado con pellets balanceados de calidad y agua limpia).',
+    details:
+      'Una alimentación alta en fibra mantiene sano su tránsito intestinal y favorece el desgaste natural de sus dientes, que crecen continuamente durante toda su vida. Evita mezclas con exceso de semillas, azúcares o colorantes artificiales.',
+  },
+  {
+    id: 'conejos-transicion-alimento',
+    category: 'conejos',
+    question: '¿Cómo cambiar de alimento a un conejo sin afectar su digestión?',
+    shortAnswer:
+      'Realiza una transición gradual durante 7 a 10 días mezclando el pellet nuevo con el habitual en proporciones crecientes.',
+    details:
+      'Los conejos tienen un sistema digestivo sensible. Comienza con 25% de alimento nuevo durante los primeros días, sube a 50% y luego 75% observando sus deposiciones y apetito, siempre acompañando con abundante agua fresca y fibra.',
+  },
+];
+
+export const PECES_FAQS = [
+  {
+    id: 'peces-donde-comprar-frutillar',
+    category: 'peces',
+    question: '¿Dónde comprar alimento para peces con despacho en Frutillar?',
+    shortAnswer:
+      'En Patitas del Sur contamos con alimento seleccionado para peces con stock local y despacho a domicilio el mismo día en Frutillar y alrededores.',
+    details:
+      'Despachamos en todo el radio urbano y parcelaciones de Frutillar (~9 km alrededor de Frutillar Alto), con envío gratis desde $25.000 CLP en ventanas estándar y opción de pago online o contra entrega.',
+  },
+  {
+    id: 'peces-cuanto-alimentar',
+    category: 'peces',
+    question: '¿Cuánta comida debo dar a mis peces al día?',
+    shortAnswer:
+      'Ofrece solo la cantidad que tus peces puedan consumir completamente en 2 a 3 minutos, una o dos veces al día.',
+    details:
+      'Evitar la sobrealimentación es fundamental para mantener el agua del acuario limpia, prevenir picos de amoníaco y cuidar la salud de tus peces de agua fría o tropicales.',
+  },
+];
+
+export const AVES_CORRAL_FAQS = [
+  {
+    id: 'aves-donde-comprar-frutillar',
+    category: 'aves-de-corral',
+    question: '¿Despachan alimento para gallinas ponedoras y aves de corral a parcelaciones en Frutillar?',
+    shortAnswer:
+      'Sí. Despachamos sacos de alimento para aves de corral directo a domicilio y parcelaciones en un radio de ~9 km alrededor de Frutillar Alto.',
+    details:
+      'Llegamos a Loteo Espacio Frutillar, Punta Larga, Reserva Frutillar, Los Colonos, Quilanto, Los Bajos, Playa Maqui, Lagunita Frutillar, Parcelas Frutillar y Colonia La Radio, con envío gratis desde $25.000 CLP de lunes a sábado.',
+  },
+  {
+    id: 'aves-nutricion-ponedoras',
+    category: 'aves-de-corral',
+    question: '¿Qué alimento necesitan las gallinas ponedoras para una buena postura?',
+    shortAnswer:
+      'Requieren un alimento balanceado específico para etapa de postura, con niveles adecuados de proteína, energía y calcio para cáscaras firmes.',
+    details:
+      'Complementar con agua fresca permanente y un manejo limpio del gallinero ayuda a mantener una postura constante y aves saludables durante todo el año en el clima del sur de Chile.',
+  },
+];
+
+export const SPECIES_FAQS_MAP = {
+  perros: PERROS_FAQS,
+  gatos: GATOS_FAQS,
+  conejos: CONEJOS_FAQS,
+  peces: PECES_FAQS,
+  'aves-de-corral': AVES_CORRAL_FAQS,
+};
+
 export const GENERAL_FAQS = [
   {
     id: 'general-zonas-despacho',
